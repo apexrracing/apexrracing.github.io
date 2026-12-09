@@ -1,4 +1,4 @@
-import { trackPolylines } from './track.js';
+import { drawTrack } from './mapdraw.js';
 // In-race HUD (one per local player viewport).
 import { ITEMS, PHYS } from './config.js';
 import { clamp, fmtTime, ordinal, fmtNum } from './utils.js';
@@ -47,7 +47,7 @@ export class HUD {
           <div class="nitro"><i></i><span>NITRO</span></div>
         </div>
       </div>
-      <div class="h-br"><canvas class="h-map glass" width="200" height="200"></canvas></div>`;
+      <div class="h-br"><canvas class="h-map" width="220" height="220"></canvas></div>`;
     parent.appendChild(el);
     const q = s => el.querySelector(s);
     this.e = {
@@ -73,19 +73,17 @@ export class HUD {
 
   set(k, el, html) { if (this.cache[k] !== html) { this.cache[k] = html; el.innerHTML = html; } }
 
+  // circular heading-up radar: pre-rendered track image, rotated around the player each frame
   buildMap() {
-    const T = this.race.track, b = T.bounds, cv = document.createElement('canvas');
-    cv.width = cv.height = 200; const x = cv.getContext('2d');
-    const pad = 16, sc = (200 - pad * 2) / b.size;
-    this.mx = px => (px - b.cx) * sc + 100; this.mz = pz => (pz - b.cz) * sc + 100;
-    x.lineJoin = x.lineCap = 'round';
-    const lines = trackPolylines(T, 3);
-    const path = (w, col) => { x.beginPath(); for (const pl of lines) pl.forEach((p, k) => k ? x.lineTo(this.mx(p[0]), this.mz(p[1])) : x.moveTo(this.mx(p[0]), this.mz(p[1]))); x.lineWidth = w; x.strokeStyle = col; x.stroke(); };
-    path(9, 'rgba(0,0,0,.55)'); path(5, 'rgba(255,255,255,.85)');
-    // start line
-    const s0 = T.pos(0, -T.w), s1 = T.pos(0, T.w);
-    x.beginPath(); x.moveTo(this.mx(s0.x), this.mz(s0.z)); x.lineTo(this.mx(s1.x), this.mz(s1.z)); x.lineWidth = 3; x.strokeStyle = '#ffd23f'; x.stroke();
-    this.mapBase = cv;
+    const T = this.race.track, b = T.bounds, M = 60;
+    this.VIEW_R = 300; this.MS = 220; // metres visible to the edge · canvas size
+    this.pv = (this.MS / 2) / this.VIEW_R; // px per metre in the radar
+    const pxB = Math.min(.9, 2400 / (b.size + 2 * M)), cv = document.createElement('canvas');
+    cv.width = Math.ceil((b.x1 - b.x0 + 2 * M) * pxB); cv.height = Math.ceil((b.z1 - b.z0 + 2 * M) * pxB);
+    const x = cv.getContext('2d');
+    x.setTransform(pxB, 0, 0, pxB, (M - b.x0) * pxB, (M - b.z0) * pxB);
+    drawTrack(x, T, this.pv, 'hud');
+    this.mapBase = cv; this.pxB = pxB; this.mapO = { x: b.x0 - M, z: b.z0 - M };
   }
 
   toast(text, kind = '') {
@@ -187,7 +185,7 @@ export class HUD {
     // upcoming split: sign 80–260 m before the routes divide
     const T = r.track; let fk = null;
     if (T.forks.length && !c.finished) for (const f of T.forks) { const d = ((f.a - c.li + T.N) % T.N) * T.step; if (d > 0 && d < 260) { fk = f; break; } }
-    const ft = fk ? (fk.name ? fk.name.toUpperCase() + ' · ' : '') + 'ROUTE SPLIT' + (fk.jump ? ` · JUMP ON THE ${fk.jump === 'L' ? 'LEFT' : 'RIGHT'}` : '') : '';
+    const ft = fk ? (fk.name ? fk.name.toUpperCase() + ' · ' : '') + 'ROUTE SPLIT' : '';
     if (this.cache.fork !== ft) { this.cache.fork = ft; e.forkTxt.textContent = ft; e.fork.classList.toggle('on', !!ft); }
     // tutorial coach
     const co = r.tut ? r.tut.html : '';
@@ -196,17 +194,33 @@ export class HUD {
   }
 
   drawMap() {
-    const r = this.race, x = this.e.map.getContext('2d');
-    x.clearRect(0, 0, 200, 200); x.drawImage(this.mapBase, 0, 0);
-    const list = r.cars.filter(o => o !== this.car && !(o.dead > 0) && !o.eliminated);
-    if (r.ghostCar && r.ghostCar.mesh.visible) { x.fillStyle = 'rgba(127,212,255,.8)'; x.beginPath(); x.arc(this.mx(r.ghostCar.mesh.position.x), this.mz(r.ghostCar.mesh.position.z), 4, 0, 7); x.fill(); }
-    for (const o of list) { x.fillStyle = o.color; x.strokeStyle = '#000'; x.lineWidth = 1.5; x.beginPath(); x.arc(this.mx(o.x), this.mz(o.z), o.player >= 0 ? 5.5 : 4.2, 0, 7); x.fill(); x.stroke(); }
-    if (r.items) for (const m of r.items.missiles) { x.fillStyle = '#ff3b4e'; x.fillRect(this.mx(m.g.position.x) - 2, this.mz(m.g.position.z) - 2, 4, 4); }
-    const c = this.car;
+    const r = this.race, x = this.e.map.getContext('2d'), S = this.MS, c = this.car;
+    const cx = S / 2, cy = S * .58, th = Math.PI - c.h, cs = Math.cos(th), sn = Math.sin(th), pv = this.pv;
+    x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, S, S);
+    x.save(); x.beginPath(); x.arc(S / 2, S / 2, S / 2 - 2, 0, 7); x.clip();
+    x.fillStyle = 'rgba(6,9,18,.72)'; x.fillRect(0, 0, S, S);
+    // range rings
+    x.strokeStyle = 'rgba(255,255,255,.07)'; x.lineWidth = 1; for (const k of [.33, .66]) { x.beginPath(); x.arc(cx, cy, S * k, 0, 7); x.stroke(); }
+    // track image: world → radar = translate(cx,cy)·rotate(th)·scale(pv)·translate(-car)
+    x.setTransform(cs * pv, sn * pv, -sn * pv, cs * pv, cx, cy);
+    x.translate(-c.x, -c.z);
+    x.drawImage(this.mapBase, this.mapO.x, this.mapO.z, this.mapBase.width / this.pxB, this.mapBase.height / this.pxB);
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    const toS = (wx, wz) => { const dx = wx - c.x, dz = wz - c.z; return [cx + (dx * cs - dz * sn) * pv, cy + (dx * sn + dz * cs) * pv]; };
+    const dot = (wx, wz, rad, col) => {
+      let [sx, sy] = toS(wx, wz); const dx = sx - S / 2, dy = sy - S / 2, d = Math.hypot(dx, dy), lim = S / 2 - 7;
+      const off = d > lim; if (off) { sx = S / 2 + dx / d * lim; sy = S / 2 + dy / d * lim; }
+      x.beginPath(); x.arc(sx, sy, off ? rad * .7 : rad, 0, 7); x.fillStyle = col; x.fill(); x.lineWidth = 1.5; x.strokeStyle = 'rgba(0,0,0,.8)'; x.stroke();
+    };
+    if (r.ghostCar && r.ghostCar.mesh.visible) dot(r.ghostCar.mesh.position.x, r.ghostCar.mesh.position.z, 4, 'rgba(127,212,255,.8)');
+    for (const o of r.cars) if (o !== c && !(o.dead > 0) && !o.eliminated) dot(o.x, o.z, o.player >= 0 ? 5.5 : 4.5, o.color);
+    if (r.items) for (const m of r.items.missiles) { const [sx, sy] = toS(m.g.position.x, m.g.position.z); x.fillStyle = '#ff3b4e'; x.fillRect(sx - 2, sy - 2, 4, 4); }
+    x.restore();
+    // rim + player arrow (always pointing up)
+    x.beginPath(); x.arc(S / 2, S / 2, S / 2 - 2, 0, 7); x.lineWidth = 3; x.strokeStyle = 'rgba(255,255,255,.18)'; x.stroke();
     if (!(c.dead > 0)) {
-      const px = this.mx(c.x), pz = this.mz(c.z), h = c.h;
-      x.save(); x.translate(px, pz); x.rotate(-h + Math.PI);
-      x.beginPath(); x.moveTo(0, -8); x.lineTo(6, 6); x.lineTo(-6, 6); x.closePath(); x.fillStyle = '#ff3b3b'; x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 2; x.stroke(); x.restore();
+      x.beginPath(); x.moveTo(cx, cy - 10); x.lineTo(cx + 7, cy + 7); x.lineTo(cx, cy + 3); x.lineTo(cx - 7, cy + 7); x.closePath();
+      x.fillStyle = '#ffcf1f'; x.fill(); x.lineWidth = 2; x.strokeStyle = '#111'; x.stroke();
     }
   }
 

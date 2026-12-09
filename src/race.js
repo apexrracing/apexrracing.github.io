@@ -83,7 +83,7 @@ export class Race {
 
   build() {
     const cfg = this.cfg, def = TRACKS[cfg.track];
-    this.track = buildTrack(def, cfg.reverse);
+    this.track = buildTrack(def);
     const settings = this.app.settings;
     this.world = buildWorld(this.track, { renderer: this.renderer, quality: settings.quality, weather: cfg.weather });
     this.scene = this.world.scene;
@@ -175,6 +175,7 @@ export class Race {
         if (airT > .5 && this.track.env[c.li] > 0) this.app.achieve('shortcut');
       }
     };
+    car.onPad = c => { if (c.player >= 0) { sfx.boost(1); const v = this.views[c.player]; v.cam.shake = Math.max(v.cam.shake, .15); } };
     car.onDriftLevel = (c, lvl) => { if (c.player >= 0) sfx.driftTick(lvl); };
     car.onMiniTurbo = (c, lvl) => {
       if (c.player >= 0 && this.tut) this.tut.turbo = true;
@@ -195,7 +196,7 @@ export class Race {
       this.scene.add(m); this.ghostCar = { mesh: m };
     }
   }
-  trackKey() { return TRACKS[this.cfg.track].id + (this.cfg.reverse ? 'R' : 'F'); }
+  trackKey() { return TRACKS[this.cfg.track].id + 'F'; }
 
   ghostDelta(c) {
     if (!this.ghostBest || c.lap < 1) return null;
@@ -525,7 +526,7 @@ export class Race {
       rows.push({ pos: k + 1, name: c.name, car: c.def.id, color: c.color, player: c.player, time, best: c.best, gap: time != null ? time - leaderT : null, eliminated: !!c.eliminated, dmg: c.dmgTaken, lastAfterLap1: c.lastAfterLap1, airMax: c.airMax });
     });
     return {
-      mode: this.mode, track: this.cfg.track, reverse: this.cfg.reverse, laps: this.laps, diff: this.cfg.diff, rows, split: this.split,
+      mode: this.mode, track: this.cfg.track, laps: this.laps, diff: this.cfg.diff, rows, split: this.split,
       drift: this.mode === 'drift' ? Object.fromEntries(Object.entries(this.drift).map(([k, v]) => [k, Math.round(v.total)])) : null,
       newRecord: !!this.newRecord, trackKey: this.trackKey(), statDelta: this.statDelta, distance: this.humans[0] ? this.humans[0].prog : 0,
     };

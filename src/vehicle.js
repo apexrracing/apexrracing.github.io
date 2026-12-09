@@ -37,7 +37,7 @@ export class Car {
       li: 0, lt: 0, lat: 0, lap: 0, lapStart: 0, best: Infinity, last: Infinity, prog: 0, finished: false, finishTime: 0, eliminated: false,
       air: false, airT: 0, airMax: 0, spinT: 0, shieldT: 0, slowT: 0, dead: 0, inv: 0, draftT: 0, drafting: false,
       inPit: false, pitService: 0, wrongT: 0, slip: 0, offroad: false, wallHitT: 0, item: null, itemAnim: 0,
-      launch: 0, crossedLine: 0, susP: 0, susR: 0, susPV: 0, susRV: 0, bodyBob: 0, lastLand: 0,
+      launch: 0, crossedLine: 0, load: 1, rough: false, driftZone: false, susP: 0, susR: 0, susPV: 0, susRV: 0, bodyBob: 0, lastLand: 0,
     });
   }
   place(track, i, lat) {
@@ -68,7 +68,9 @@ export class Car {
     const inPitLane = T.pitBlend[this.li] > .3 && this.lat > T.pitDivider - .2;
     this.offroad = !inPitLane && Math.abs(this.lat - T.branchC(this.li, this.lat)) > edge;
     const gravel = T.grip < .9 && !T.def.theme.includes('arctic');
-    const surf = this.offroad ? (this.def.rally || this.def.shape === 'monster' ? .9 : .72) : 1;
+    const sf = this.offroad ? 0 : T.surf(this.li, this.lat), dirtProof = this.def.rally || this.def.shape === 'monster';
+    this.rough = !!(sf & 1); this.driftZone = !!(sf & 2);
+    const surf = this.offroad ? (dirtProof ? .9 : .72) : this.rough ? (dirtProof ? 1.02 : .8) : 1;
     const terrainBonus = (this.def.rally && T.grip < 1) ? 1.22 : (this.def.shape === 'monster' && gravel ? 1.12 : 1);
     const tireF = env.wear ? .72 + .28 * this.tire / 100 : 1;
     const gripM = this.grip * T.grip * env.gripMul * tireF * surf * terrainBonus * (env.assist && !this.isAI ? 1.08 : 1);
@@ -80,7 +82,7 @@ export class Car {
     const boosting = this.nitroOn || this.boostT > 0;
     const hpF = .72 + .28 * this.hp / PHYS.MAX_HP, fuelF = env.wear && this.fuel <= 0 ? .35 : 1, slowF = this.slowT > 0 ? .45 : 1;
     const draftF = this.drafting ? 1.07 : 1;
-    let vtop = this.vmax * hpF * (boosting ? 1.2 * (this.nitroOn ? this.nitroPower * .95 : 1) : 1) * draftF * (this.slowT > 0 ? .7 : 1) * (this.offroad ? .78 : 1);
+    let vtop = this.vmax * hpF * (boosting ? 1.2 * (this.nitroOn ? this.nitroPower * .95 : 1) : 1) * draftF * (this.slowT > 0 ? .7 : 1) * (this.offroad ? .78 : 1) * (this.rough && !dirtProof ? .93 : 1);
     if (inPitLane) vtop = Math.min(vtop, PHYS.PIT_SPEED);
     let af = 0;
     if (throttle > 0) af += this.pw * hpF * fuelF * slowF * throttle * Math.max(0, 1 - Math.pow(Math.max(vf, 0) / vtop, 2.4));
@@ -92,12 +94,14 @@ export class Car {
     if (vf > vtop + 1) af -= (vf - vtop) * (inPitLane ? 6 : 1.4); // speed limiter / over-speed decay
     if (c.drift && !this.drifting && canDrive) af -= 5 * Math.min(1, sp / 10);
     // slope
-    if (!this.air) {
-      const a = (this.li - 2 + T.N) % T.N, b = (this.li + 2) % T.N;
-      const grade = (T.roadY(b, 0, this.lat) - T.roadY(a, 0, this.lat)) / (4 * T.step);
-      const dir = Fx * Math.sin(T.hd[this.li]) + Fz * Math.cos(T.hd[this.li]);
-      af -= G * grade * dir * .85;
-    }
+    // vertical profile under the car: grade and vertical curvature (crests < 0 < dips)
+    const vp = this.vprof(T);
+    const tdir = Fx * Math.sin(T.hd[this.li]) + Fz * Math.cos(T.hd[this.li]);
+    const vt = this.vx * Math.sin(T.hd[this.li]) + this.vz * Math.cos(T.hd[this.li]); // speed along the track
+    const gEff = G * PHYS.GRAV * T.gravity;
+    // load factor: crests unload the tyres, compressions press them down
+    this.load = this.air ? 0 : clamp(1 + vt * vt * vp.k / gEff, .35, 1.7);
+    if (!this.air) af -= gEff * vp.grade * tdir;
 
     // drifting
     const wantDrift = c.drift && canDrive && !this.air && this.spinT <= 0;
@@ -108,7 +112,7 @@ export class Car {
     if (this.drifting) {
       const into = this.steer * this.driftDir;
       this.driftT += dt;
-      this.driftCharge += dt * (.65 + .55 * Math.max(0, into)) * this.def.dr;
+      this.driftCharge += dt * (.65 + .55 * Math.max(0, into)) * this.def.dr * (this.driftZone ? 1.9 : 1);
       let lvl = 0; for (let k = 1; k <= 3; k++) if (this.driftCharge >= DRIFT_LEVEL_T[k]) lvl = k;
       if (lvl > this.driftLevel) { this.driftLevel = lvl; if (this.onDriftLevel) this.onDriftLevel(this, lvl); }
       this.nitro = Math.min(1, this.nitro + dt * .07);
@@ -123,7 +127,7 @@ export class Car {
     }
 
     // lateral grip
-    const aero = G + this.ds * sp * sp * 1.1;
+    const aero = G * (this.air ? 1 : Math.sqrt(this.load)) + this.ds * sp * sp * 1.1;
     let am = gripM * aero;
     let latGrip = am;
     if (this.drifting) latGrip *= .5 / Math.sqrt(this.def.dr);
@@ -131,7 +135,7 @@ export class Car {
     if (this.spinT > 0) latGrip *= .25;
     if (!this.isAI && !this.drifting) latGrip *= Math.max(.7, 1 - .14 * brake * (vf > 10) - .06 * Math.abs(this.steer) * (sp > 15));
     let al = clamp(-vl * 11, -latGrip, latGrip);
-    if (this.air) { al *= .05; af *= .15; }
+    if (this.air) { al = 0; af = (this.nitroOn ? this.pw * .35 : 0) - .00012 * vf * Math.abs(vf); }
     this.slip = clamp((Math.abs(vl) - 2.5) / 7, 0, 1) + (this.drifting ? .45 : 0) + (brake > .5 && vf > 15 ? .25 : 0);
 
     // yaw
@@ -148,7 +152,7 @@ export class Car {
       target += -clamp(vl / Math.max(vf, 6), -1, 1) * 2.2;
     }
     if (this.spinT > 0) target = 7 * (this.spinDir || 1);
-    if (this.air) target = this.yawRate;
+    if (this.air) target = this.yawRate * Math.max(0, 1 - dt * 1.5) - this.steer * 1.1;
     this.yawRate += (target - this.yawRate) * Math.min(1, dt * (this.drifting ? 7 : 11));
     this.h += this.yawRate * dt;
 
@@ -160,6 +164,11 @@ export class Car {
     this.x += this.vx * dt; this.z += this.vz * dt;
     this.af = af; this.al = al;
 
+    // boost pads on fork routes
+    const ps = T.padSide[this.li];
+    if (ps && !this.air && T.sideOf(this.li, this.lat) === ps && Math.abs(this.lat - T.sideC(this.li, ps)) < T.w / 2) {
+      if (this.boostKind !== 'pad' || this.boostT < .8) { this.boostT = Math.max(this.boostT, 1.25); this.boostKind = 'pad'; if (this.onPad) this.onPad(this); }
+    }
     // wear
     if (env.wear && canDrive) {
       this.fuel = Math.max(0, this.fuel - throttle * dt * .42 * env.wearRate);
@@ -172,29 +181,55 @@ export class Car {
     this.li = L.i; this.lt = L.t; this.lat = L.lat;
     this.collideWalls(T, prevLat, env);
 
-    // vertical
+    // vertical: ride the road, leave it when it falls away faster than gravity (lips, sharp crests)
     const lat = clamp(this.lat, T.leftLimit(this.li), T.rightLimit(this.li));
     const ground = T.roadY(this.li, this.lt, lat);
+    const v2 = this.vprof(T), vt2 = this.vx * Math.sin(T.hd[this.li]) + this.vz * Math.cos(T.hd[this.li]);
     if (!this.air) {
-      const yBallistic = this.y + this.vy * dt - G * 1.2 * dt * dt;
-      if (ground < yBallistic - .05 && this.vy > 2.2) { this.air = true; this.airT = 0; this.vy -= G * 1.6 * T.gravity * dt; this.y += this.vy * dt; }
-      else { this.vy = clamp((ground - this.y) / dt, -25, 25); this.y = ground; }
+      const crest = vt2 * vt2 * -v2.k > gEff * 1.08 && vt2 > 11;
+      if (crest && ground < this.y + this.vy * dt + .02) {
+        this.air = true; this.airT = 0;
+        this.vy = v2.back * vt2; // launch along the ramp we were on
+        this.vy -= gEff * dt; this.y += this.vy * dt;
+      } else {
+        const vyG = v2.grade * vt2;
+        this.vy = clamp(dt > 0 ? (ground - this.y) / dt : vyG, -30, 30);
+        this.y = ground;
+      }
     } else {
-      this.airT += dt; this.vy -= G * 1.65 * T.gravity * dt; this.y += this.vy * dt;
+      this.airT += dt; this.vy -= gEff * dt; this.y += this.vy * dt;
       this.nitro = Math.min(1, this.nitro + dt * .14);
-      if (this.y <= ground) {
-        const impact = -this.vy;
+      if (this.y <= ground && this.airT < .15 && this.vy > 0) {
+        // took off a sample before the lip: ride the last bit of ramp up without a "landing"
+        this.y = ground;
+      } else if (this.y <= ground) {
+        // impact = velocity into the road surface; the along-slope part is kept
+        const sg = v2.grade, vn = (this.vy - sg * vt2) / Math.sqrt(1 + sg * sg), impact = Math.max(0, -vn);
         this.y = ground; this.air = false; this.airMax = Math.max(this.airMax, this.airT);
-        if (impact > 11) this.damage((impact - 11) * 1.2 / this.armor, env);
-        this.vx *= .96; this.vz *= .96; this.susPV -= impact * .05; this.lastLand = impact;
+        if (impact > 9) this.damage((impact - 9) * 1.1 / this.armor, env);
+        const keep = 1 - clamp((impact - 3) * .012, 0, .22);
+        this.vx *= keep; this.vz *= keep;
+        // landing crooked scrubs speed and kicks the tail
+        const mis = wrapAngle(Math.atan2(this.vx, this.vz) - this.h);
+        if (Math.abs(mis) > .25 && sp > 8) { this.yawRate += clamp(-mis * 2, -2.5, 2.5); this.vx *= .96; this.vz *= .96; }
+        this.vy = sg * vt2;
+        this.susPV -= impact * .06; this.lastLand = impact;
         if (this.onLand) this.onLand(this, impact, this.airT);
-        this.vy = 0;
       }
     }
     // bookkeeping
     this.vf = vf; this.vl = vl; this.sp = Math.hypot(this.vx, this.vz);
     this.inPit = T.pitBlend[this.li] > .9 && this.lat > T.pitDivider;
     if (this.li < prevI - T.N / 2) this.crossedLine = 1; else if (this.li > prevI + T.N / 2) this.crossedLine = -1;
+  }
+
+  // road height samples around the car at its lateral offset → grade, backward grade, vertical curvature
+  vprof(T) {
+    const N = T.N, i = this.li, lat = this.lat, d = T.step * 2;
+    const y0 = T.roadY((i - 2 + N) % N, this.lt, lat), y1 = T.roadY(i, this.lt, lat), y2 = T.roadY((i + 2) % N, this.lt, lat);
+    const o = this._vp ||= {};
+    o.grade = (y2 - y0) / (2 * d); o.back = (y1 - y0) / d; o.k = (y2 - 2 * y1 + y0) / (d * d);
+    return o;
   }
 
   collideWalls(T, prevLat, env) {
@@ -260,8 +295,8 @@ export class Car {
     const a = (this.li - 2 + T.N) % T.N, b = (this.li + 2) % T.N;
     const dir = Math.sin(this.h) * Math.sin(T.hd[this.li]) + Math.cos(this.h) * Math.cos(T.hd[this.li]);
     let pitch = Math.atan((T.roadY(b, 0, this.lat) - T.roadY(a, 0, this.lat)) / (4 * T.step)) * dir;
-    if (this.air) pitch = Math.atan2(this.vy, this.sp + 8) * .8;
-    this.pitchS = (this.pitchS || 0) + (pitch - (this.pitchS || 0)) * Math.min(1, dt * 8);
+    if (this.air) pitch = Math.atan2(this.vy, Math.max(this.sp, 6)) * .9;
+    this.pitchS = (this.pitchS || 0) + (pitch - (this.pitchS || 0)) * Math.min(1, dt * (this.air ? 3 : 10));
     m.rotation.x = -this.pitchS;
     m.rotation.z = -T.bank[this.li] * dir;
     // suspension springs on the body

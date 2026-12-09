@@ -17,7 +17,7 @@ const DEFAULTS = () => ({
   cups: {},              // cupId -> best finishing position (1..)
   ach: {},               // achievement id -> timestamp
   stats: { races: 0, wins: 0, podiums: 0, missileHits: 0, driftBest: 0, km: 0 },
-  quick: { track: 0, reverse: false, mode: 'race', laps: 3, bots: 7, diff: 1, weather: 'auto', wear: true },
+  quick: { track: 0, mode: 'race', laps: 3, bots: 7, diff: 1, weather: 'auto', wear: true },
   settings: {
     master: .8, music: .45, sfx: .8, engine: .6,
     quality: 'high', units: 'kmh', camera: 0, fps: false, touch: 'auto', shake: 1, assist: false,

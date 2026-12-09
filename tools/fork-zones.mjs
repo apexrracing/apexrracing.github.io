@@ -2,7 +2,7 @@
 import { TRACKS } from '../src/config.js';
 import { buildTrack } from '../src/track.js';
 for (const def of TRACKS) {
-  const T = buildTrack({ ...def, forks: [] }, false);
+  const T = buildTrack({ ...def, forks: [] });
   const zones = []; let s = -1;
   for (let i = 0; i <= T.N; i++) {
     const ok = i < T.N && Math.abs(T.curv[i]) < 1 / 140 && i > 100 && i < T.N - 45 && !def.jumps?.some(j => Math.abs(j * T.N - i) < 20);

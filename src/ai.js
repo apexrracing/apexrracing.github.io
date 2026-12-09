@@ -6,13 +6,17 @@ import { clamp, wrapAngle, rnd } from './utils.js';
 export class AIDriver {
   constructor(car, track, diff, skill = 1) {
     this.car = car; this.T = track; this.diff = diff; this.skill = skill;
-    this.profile = speedProfile(track, car.grip * .97, car.ds, car.vmax * 1.02);
+    this.rebuild();
     this.lane = 0; this.laneT = 0; this.stuckT = 0; this.wantPit = false; this.mistakeT = 0;
     this.personality = rnd(); // 0 = cautious … 1 = aggressive
     this.nitroPlan = rnd() * 3;
     this.side = 1; this.inFork = false;
   }
-  rebuild() { this.profile = speedProfile(this.T, this.car.grip * .97, this.car.ds, this.car.vmax * 1.02); }
+  rebuild() {
+    const c = this.car, T = this.T;
+    this.profiles = T.forks.length ? [-1, 1].map(sd => speedProfile(T, c.grip * .97, c.ds, c.vmax * 1.02, 19, sd)) : null;
+    this.profile = this.profiles ? this.profiles[1] : speedProfile(T, c.grip * .97, c.ds, c.vmax * 1.02);
+  }
 
   update(dt, race) {
     const c = this.car, T = this.T, N = T.N, ctl = c.ctl;
@@ -38,9 +42,10 @@ export class AIDriver {
     const ti = (c.li + Math.ceil(look / T.step)) % N;
     const ahead = (c.li + Math.ceil(60 / T.step)) % N;
     if (!this.inFork && T.env[ahead] > 0) {
-      const f = T.forks[T.forkId[ahead]];
-      let pR = .5;
-      if (f && f.jump) pR = f.jump === 'R' ? .3 + .5 * this.personality : .7 - .5 * this.personality;
+      // each route has a character; personality and car type pick a favourite
+      const f = T.forks[T.forkId[ahead]], c0 = this.car, P = this.personality;
+      const score = K => K.reduce((s, k) => s + ({ jump: P - .45, boost: .25, drift: .4 * (c0.def.dr - 1) + .1, rough: (c0.def.rally || c0.def.shape === 'monster') ? .5 : -.3, climb: -.05, dip: .05, long: -.1 }[k] || 0), 0);
+      const pR = f ? clamp(.5 + (score(f.kinds[1]) - score(f.kinds[0])) * .6, .15, .85) : .5;
       this.side = rnd() < pR ? 1 : -1; this.inFork = true;
     } else if (this.inFork && T.env[c.li] <= 0 && T.env[ahead] <= 0) this.inFork = false;
     const side = this.side;
@@ -72,7 +77,8 @@ export class AIDriver {
 
     // speed target
     const pace = this.diff.pace * this.skill * race.rubber(c);
-    let vT = this.profile[(c.li + 2) % N] * pace;
+    const prof = this.profiles ? this.profiles[this.side > 0 ? 1 : 0] : this.profile;
+    let vT = prof[(c.li + 2) % N] * pace;
     if (c.inPit || (this.wantPit && T.pitBlend[ti] > .2)) vT = Math.min(vT, 21.5);
     if (block && bestD < 8 && Math.abs(block.lat - c.lat) < 2.2) vT = Math.min(vT, block.sp - (this.diff.aggression > .7 ? 0 : 1.5));
     if (this.mistakeT > 0) { this.mistakeT -= dt; vT *= .8; }

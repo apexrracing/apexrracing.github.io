@@ -44,67 +44,74 @@ export const THEMES = {
   dunes: { sky: ['#3f74b8', '#f0d6a2', '#ffe9c2'], fog: 0xeed6a6, ground: 0xe2b872, ground2: 0xd09e58, road: 0xb48a52, shoulder: 0xd8b878, wall: 'tires', sun: 0xfff0c8, hemi: [0xfff0d8, 0x8a6a40], trees: 'cactus', extra: 'canyon', water: 0x5aa0c0, hills: 34, gravel: true },
 };
 
-// Tracks are closed Catmull-Rom splines through [x, z, y] control points (metres).
-// grip: surface grip multiplier · jumps: fractions of the lap where a kicker ramp sits
+// Tracks are closed Catmull-Rom splines through [x, z, y] control points (metres; y × ys).
+// grip: surface grip multiplier · jumps: lap fractions with a kicker ramp · cross: the layout passes over itself
+// forks: { a, b, L, R, kinds: [left, right], n } — see track.js for the route kinds
 export const TRACKS = [
   {
-    id: 'sakura', n: 'Sakura Park', d: 'Flowing parkland circuit with gentle hills. The perfect place to start.', theme: 'park', w: 14, grip: 1, bank: .5,
+    id: 'sakura', n: 'Sakura Park', d: 'Rolling parkland with a lakeside split. The perfect place to start.', theme: 'park', w: 14, grip: 1, bank: .5, ys: 1.7,
     pts: [[0, -200, 0], [0, 0, 0], [0, 150, 2], [40, 240, 4], [140, 270, 7], [230, 220, 7], [250, 120, 4], [190, 60, 2], [170, -20, 0], [240, -90, 2], [250, -200, 4], [180, -280, 3], [60, -300, 1]],
-    forks: [{ a: .6, b: .78, L: 9, R: 9, yR: 4, n: 'Bridge or Lake' }]
+    forks: [{ a: .6, b: .78, L: 10, R: 10, kinds: ['drift', 'boost'], n: 'Lakeside Esses' }]
   },
   {
-    id: 'coast', n: 'Sunset Coast', d: 'Wide, fast sweepers along the sea at golden hour.', theme: 'coast', w: 16, grip: 1, bank: .7,
+    id: 'coast', n: 'Sunset Coast', d: 'Fast sweepers along the sea cliffs, with a jump over the cove.', theme: 'coast', w: 16, grip: 1, bank: .7, ys: 2,
     pts: [[0, -300, 0], [0, 100, 0], [-40, 260, 3], [-160, 330, 6], [-300, 300, 8], [-380, 180, 6], [-340, 40, 4], [-420, -100, 3], [-380, -260, 2], [-250, -340, 1], [-120, -380, 0]],
-    forks: [{ a: .1, b: .34, L: 24, R: 5, jump: 'L', n: 'Cliff Jump' }, { a: .56, b: .76, L: 6, R: 26, yR: 5, n: 'Lighthouse Rise' }]
+    forks: [{ a: .1, b: .34, L: 24, R: 8, kinds: ['jump', 'drift'], n: 'Cliff Jump' }, { a: .56, b: .76, L: 7, R: 26, kinds: ['rough', 'climb+boost'], n: 'Lighthouse Rise' }]
   },
   {
-    id: 'alpine', n: 'Alpine Ridge', d: 'Tight, twisty mountain pass. 30 metres of climbing and a hairpin.', theme: 'alpine', w: 13, grip: 1, bank: .9,
+    id: 'alpine', n: 'Alpine Ridge', d: 'Mountain pass with 45 m of climbing, a hairpin and a split at the summit.', theme: 'alpine', w: 13, grip: 1, bank: .9, ys: 1.35,
     pts: [[0, -150, 0], [0, 60, 6], [30, 150, 12], [110, 175, 18], [160, 115, 22], [115, 50, 24], [135, -15, 26], [225, 0, 30], [285, 80, 32], [265, 180, 30], [335, 255, 26], [425, 205, 22], [425, 60, 18], [365, -60, 14], [300, -160, 10], [200, -230, 6], [80, -240, 2]],
-    forks: [{ a: .6, b: .84, L: 8, R: 20, yL: 7, jump: 'R', n: 'Upper Pass' }]
+    forks: [{ a: .6, b: .84, L: 9, R: 20, kinds: ['climb+drift', 'jump'], h: 7, n: 'Summit' }]
   },
   {
-    id: 'forest', n: 'Rally Forest', d: 'Narrow gravel stage through the woods. Two big jumps. Rally cars rule here.', theme: 'forest', w: 11, grip: .8, bank: .4, jumps: [.3, .72],
+    id: 'forest', n: 'Rally Forest', d: 'Narrow gravel stage through the woods with blind crests and two big jumps.', theme: 'forest', w: 11, grip: .8, bank: .4, jumps: [.3, .72], ys: 1.8,
     pts: [[0, -180, 0], [0, 40, 2], [60, 120, 6], [160, 130, 8], [220, 60, 6], [300, 80, 4], [340, 180, 6], [280, 280, 10], [160, 300, 12], [60, 260, 10], [-60, 300, 8], [-160, 220, 6], [-140, 100, 4], [-200, 0, 3], [-180, -140, 2], [-90, -220, 1]],
+    forks: [{ a: .79, b: .96, L: 8, R: 14, kinds: ['rough', 'long+boost'], n: 'Logging Road' }]
   },
   {
-    id: 'neon', n: 'Neon City', d: 'Electric night streets — a figure-eight with a flyover bridge.', theme: 'city', w: 15, grip: 1, bank: .3, cross: true,
+    id: 'neon', n: 'Neon City', d: 'Electric night streets: a figure-eight with a flyover bridge.', theme: 'city', w: 15, grip: 1, bank: .3, cross: true,
     pts: [[-120, -120, 0], [0, 0, 0], [120, 120, 1], [200, 250, 3], [120, 380, 6], [-60, 400, 8], [-200, 300, 9], [-160, 150, 9.5], [-80, 80, 10], [0, 0, 10], [80, -80, 9.5], [160, -160, 7], [200, -300, 4], [80, -400, 2], [-100, -380, 1], [-200, -260, 0]],
-    forks: [{ a: .19, b: .35, L: 10, R: 10, jump: 'R', n: 'Overpass' }, { a: .66, b: .83, L: 18, R: 6, yL: 5, n: 'Plaza' }]
+    forks: [{ a: .19, b: .35, L: 12, R: 12, kinds: ['jump', 'boost'], n: 'Overpass' }, { a: .66, b: .83, L: 18, R: 8, kinds: ['climb', 'drift'], n: 'Plaza' }]
   },
   {
-    id: 'canyon', n: 'Red Canyon', d: 'Flat-out desert sweepers between towering red cliffs.', theme: 'canyon', w: 15, grip: 1, bank: .6, jumps: [.55],
+    id: 'canyon', n: 'Red Canyon', d: 'Desert sweepers between red cliffs, with a leap across the gorge.', theme: 'canyon', w: 15, grip: 1, bank: .6, jumps: [.55], ys: 2.2,
     pts: [[0, -350, 0], [0, 150, 2], [60, 320, 5], [200, 380, 8], [340, 300, 10], [380, 120, 8], [300, -20, 5], [360, -180, 4], [300, -360, 3], [160, -440, 2], [50, -430, 1]],
-    forks: [{ a: .1, b: .29, L: 30, R: 4, jump: 'L', n: 'Gorge Leap' }, { a: .33, b: .48, L: 8, R: 9, yR: 6, n: 'Mesa Ridge' }, { a: .67, b: .85, L: 5, R: 22 }]
+    forks: [{ a: .1, b: .29, L: 30, R: 5, kinds: ['jump', 'rough'], n: 'Gorge Leap' }, { a: .33, b: .48, L: 16, R: 16, kinds: ['dip+boost', 'climb+drift'], n: 'Mesa' }, { a: .67, b: .85, L: 5, R: 22, kinds: ['rough', 'long+boost'] }]
   },
   {
-    id: 'volcano', n: 'Volcano Run', d: 'A ring road around a live volcano. Watch for the lava glow.', theme: 'volcano', w: 13, grip: 1, bank: .7,
+    id: 'volcano', n: 'Volcano Run', d: 'A ring road around a live volcano. Jump the lava flow or take the ash road.', theme: 'volcano', w: 13, grip: 1, bank: .7, ys: 1.8,
     polar: { r: [300, 260, 320, 280, 230, 270, 330, 300, 250, 290, 320, 270, 240, 290], y: [0, 3, 6, 10, 13, 15, 12, 9, 6, 8, 10, 6, 3, 1] },
-    forks: [{ a: .68, b: .9, L: 6, R: 24, jump: 'R', n: 'Lava Leap' }, { a: .39, b: .61, L: 14, R: 10, yL: 5 }]
+    forks: [{ a: .68, b: .9, L: 7, R: 24, kinds: ['rough', 'jump'], n: 'Lava Leap' }, { a: .39, b: .61, L: 14, R: 10, kinds: ['drift', 'boost'], n: 'Ash Fields' }]
   },
   {
-    id: 'arctic', n: 'Arctic Rush', d: 'Frozen mountain roads. Ice means low grip — feather that throttle.', theme: 'arctic', w: 14, grip: .82, bank: .6,
+    id: 'arctic', n: 'Arctic Rush', d: 'Frozen mountain roads. Ice means low grip, so feather the throttle.', theme: 'arctic', w: 14, grip: .82, bank: .6, ys: 1.8,
     pts: [[0, -250, 0], [0, 100, 3], [80, 220, 6], [220, 240, 9], [300, 140, 11], [240, 40, 12], [320, -60, 13], [440, -40, 12], [500, 80, 10], [560, 0, 8], [520, -200, 6], [380, -300, 4], [200, -330, 2], [80, -320, 1]],
-    forks: [{ a: .6, b: .8, L: 10, R: 18, jump: 'L', n: 'Ice Ramp' }, { a: .08, b: .22, L: 12, R: 12, yR: 4 }]
+    forks: [{ a: .6, b: .8, L: 12, R: 18, kinds: ['jump', 'long+boost'], n: 'Ice Ramp' }, { a: .08, b: .22, L: 12, R: 12, kinds: ['drift', 'rough'], n: 'Glacier' }]
   },
   {
-    id: 'jungle', lock: 'pro', n: 'Jungle Temple', d: 'Twisting ruins under the canopy. Two jumps and a split: take the temple ramp or the riverside.', theme: 'jungle', w: 13, grip: 1, bank: .6, jumps: [.47],
+    id: 'jungle', lock: 'pro', n: 'Jungle Temple', d: 'Twisting ruins under the canopy: over the temple or down by the river.', theme: 'jungle', w: 13, grip: 1, bank: .6, jumps: [.47], ys: 1.8,
     pts: [[0, -220, 0], [0, 40, 2], [40, 160, 5], [140, 200, 8], [230, 150, 10], [250, 40, 8], [330, -10, 6], [420, 40, 8], [460, 160, 12], [400, 280, 14], [260, 320, 12], [120, 300, 9], [-20, 330, 7], [-140, 260, 5], [-150, 120, 4], [-220, 20, 3], [-200, -140, 2], [-110, -240, 1]],
-    forks: [{ a: .31, b: .45, L: 16, R: 8, yL: 4, jump: 'L', n: 'Temple Ramp' }, { a: .79, b: .9, L: 9, R: 9 }],
+    forks: [{ a: .31, b: .45, L: 16, R: 14, kinds: ['climb+jump', 'dip+boost'], n: 'Temple Steps' }, { a: .79, b: .9, L: 10, R: 10, kinds: ['boost', 'rough'], n: 'Riverbank' }],
   },
   {
-    id: 'moon', lock: 'pro', n: 'Lunar Base', d: 'Low gravity, huge air. Hang on through the craters and pick your line at the base.', theme: 'moon', w: 15, grip: .95, bank: .5, gravity: .55, jumps: [.3, .62, .86],
+    id: 'moon', lock: 'pro', n: 'Lunar Base', d: 'Low gravity, huge air. Hang on through the craters.', theme: 'moon', w: 15, grip: .95, bank: .5, gravity: .55, jumps: [.3, .62, .86], ys: 1.6,
     pts: [[0, -250, 0], [0, 50, 0], [60, 170, 4], [180, 200, 6], [260, 120, 3], [340, 160, 6], [420, 80, 8], [400, -60, 5], [300, -120, 3], [340, -240, 6], [240, -330, 4], [100, -330, 2]],
-    forks: [{ a: .09, b: .235, L: 14, R: 14, jump: 'R', n: 'Crater Hop' }, { a: .69, b: .84, L: 20, R: 5, yL: 6 }],
+    forks: [{ a: .09, b: .235, L: 14, R: 14, kinds: ['dip+boost', 'jump'], n: 'Crater Hop' }, { a: .69, b: .84, L: 22, R: 8, kinds: ['climb+jump', 'boost'], n: 'Dome Ridge' }],
   },
   {
-    id: 'metro', lock: 'pro', n: 'Sky Highway', d: 'Elevated city freeway at dusk. Flat out, 30 m up, with an off-ramp shortcut.', theme: 'metro', w: 16, grip: 1, bank: .6,
-    pts: [[0, -300, 0], [0, 100, 4], [-30, 240, 10], [-140, 320, 16], [-280, 290, 20], [-340, 170, 22], [-260, 60, 20], [-300, -60, 16], [-420, -120, 12], [-440, -260, 8], [-320, -360, 4], [-150, -380, 2]],
-    forks: [{ a: .1, b: .32, L: 6, R: 24, yR: 8, n: 'Flyover' }, { a: .67, b: .94, L: 18, R: 18, yL: 6, jump: 'R', n: 'Off-ramp' }],
+    id: 'metro', lock: 'pro', n: 'Sky Highway', d: 'A stacked freeway interchange at dusk: under the flyover, then back over it, 20 m up.', theme: 'metro', w: 16, grip: 1, bank: .6, cross: true, start: [-200, -200],
+    pts: [[-260, -260, 1], [-150, -150, 1], [0, 0, 1], [150, 150, 2], [260, 300, 5], [200, 460, 9], [20, 520, 12], [-160, 470, 14], [-260, 330, 15], [-200, 180, 14.5], [-100, 100, 14], [0, 0, 14], [100, -100, 13], [220, -200, 10], [300, -340, 7], [200, -460, 4], [40, -480, 3], [-120, -440, 2], [-240, -380, 1]],
+    forks: [{ a: .2, b: .34, L: 8, R: 26, kinds: ['drift', 'long+boost'], n: 'Exit Ramp' }, { a: .74, b: .88, L: 16, R: 16, kinds: ['dip+boost', 'climb+jump'], n: 'Toll Plaza' }],
   },
   {
-    id: 'dunes', lock: 'pro', n: 'Dune Rally', d: 'Sand, crests and blind jumps. Two splits: dune over the top or the faster valley.', theme: 'dunes', w: 13, grip: .86, bank: .4, jumps: [.2, .58],
+    id: 'dunes', lock: 'pro', n: 'Dune Rally', d: 'Sand, crests and blind jumps. Over the dune or through the valley.', theme: 'dunes', w: 13, grip: .86, bank: .4, jumps: [.2, .58], ys: 2.2,
     pts: [[0, -260, 0], [0, 60, 3], [70, 170, 7], [200, 180, 4], [280, 90, 8], [260, -30, 5], [350, -110, 9], [470, -60, 6], [520, 80, 10], [600, 10, 6], [560, -180, 4], [420, -300, 7], [260, -260, 3], [140, -340, 2]],
-    forks: [{ a: .07, b: .185, L: 10, R: 14, yR: 7, jump: 'R', n: 'Dune Crest' }, { a: .6, b: .72, L: 16, R: 6, jump: 'L' }, { a: .875, b: .965, L: 8, R: 8 }],
+    forks: [{ a: .07, b: .185, L: 12, R: 16, kinds: ['rough', 'climb+jump'], n: 'Dune Crest' }, { a: .6, b: .72, L: 16, R: 8, kinds: ['jump', 'boost'] }, { a: .875, b: .965, L: 10, R: 10, kinds: ['boost', 'rough'] }],
+  },
+  {
+    id: 'knot', lock: 'pro', n: 'Triple Knot', d: 'A canyon road tied in a knot: three bridges, each lap you go over and under yourself.', theme: 'canyon', w: 14, grip: 1, bank: .8, cross: true,
+    pts: [[0, -118, 8.5], [168, -82, 2.6], [286, 11, 1.2], [322, 126, 5.2], [270, 216, 11.8], [153, 242, 15.8], [13, 186, 14.4], [-102, 59, 8.5], [-155, -104, 2.6], [-133, -253, 1.2], [-52, -342, 5.2], [52, -342, 11.8], [133, -253, 15.8], [155, -104, 14.4], [102, 59, 8.5], [-13, 186, 2.6], [-153, 242, 1.2], [-270, 216, 5.2], [-322, 126, 11.8], [-286, 11, 15.8], [-168, -82, 14.4]],
+    forks: [{ a: .27, b: .4, L: 14, R: 14, kinds: ['boost', 'drift'], n: 'Knot Bend' }, { a: .6, b: .73, L: 16, R: 16, kinds: ['jump', 'dip+rough'], n: 'Deep Cut' }],
   },
 ];
 
@@ -119,8 +126,8 @@ export const CUPS = [
   { id: 'rookie', n: 'Rookie Cup', d: 'Four friendly races to find your feet.', diff: 0, laps: 3, races: [['sakura', 0], ['coast', 0], ['forest', 0], ['arctic', 0]], prize: 3000, color: '#3fd16a' },
   { id: 'pro', n: 'Pro Cup', d: 'Faster rivals, trickier circuits.', diff: 1, laps: 3, races: [['alpine', 0], ['canyon', 0], ['neon', 0], ['volcano', 0]], prize: 6000, color: '#2fa8ff', req: 'rookie' },
   { id: 'expert', n: 'Expert Cup', d: 'Four wild circuits: split routes, big jumps, low gravity.', diff: 1, laps: 3, races: [['jungle', 0], ['dunes', 0], ['metro', 0], ['moon', 0]], prize: 9000, color: '#ff5fa2', req: 'pro' },
-  { id: 'elite', n: 'Elite Cup', d: 'Reversed layouts. Hard AI. No mercy.', diff: 2, laps: 4, races: [['coast', 1], ['volcano', 1], ['alpine', 1], ['neon', 1]], prize: 12000, color: '#ffb02e', req: 'expert' },
-  { id: 'legend', n: 'Legend Cup', d: 'Insane AI over five laps. Only legends finish on top.', diff: 3, laps: 5, races: [['canyon', 1], ['jungle', 1], ['moon', 1], ['dunes', 1]], prize: 25000, color: '#c25cff', req: 'elite' },
+  { id: 'elite', n: 'Elite Cup', d: 'Hard AI, four laps, bridges and big air. No mercy.', diff: 2, laps: 4, races: [['coast'], ['knot'], ['alpine'], ['neon']], prize: 12000, color: '#ffb02e', req: 'expert' },
+  { id: 'legend', n: 'Legend Cup', d: 'Insane AI over five laps. Only legends finish on top.', diff: 3, laps: 5, races: [['canyon'], ['metro'], ['moon'], ['knot'], ['dunes']], prize: 25000, color: '#c25cff', req: 'elite' },
 ];
 
 export const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
@@ -166,4 +173,5 @@ export const PHYS = {
   PIT_SPEED: 80 / 3.6,
   MAX_HP: 100,
   G: 9.8,
+  GRAV: 1.5,            // arcade gravity multiplier (airborne fall + slope pull)
 };

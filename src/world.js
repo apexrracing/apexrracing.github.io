@@ -155,8 +155,42 @@ export function buildWorld(track, opts) {
     const gapOk = i => inFork(i) && (gapAt(i) <= 0 || gapAt((i + 1) % N) <= 0 || gapAt((i - 1 + N) % N) <= 0);
     const islOk = i => inFork(i) && (gapAt(i) > 0 || gapAt((i + 1) % N) > 0 || gapAt((i - 1 + N) % N) > 0);
     ribbon(i => -offL[i] - W / 2, i => offR[i] + W / 2, .03, apron, 8, gapOk, null, 8);
-    ribbon(i => -offL[i] - W / 2, i => -offL[i] + W / 2, .03, branchM, 8, islOk, null, 8);
-    ribbon(i => offR[i] - W / 2, i => offR[i] + W / 2, .03, branchM, 8, islOk, null, 8);
+    const sL = track.surfL, sR = track.surfR, rgh = (arr, i) => (arr[i] | arr[(i + 1) % N]) & 1;
+    ribbon(i => -offL[i] - W / 2, i => -offL[i] + W / 2, .03, branchM, 8, i => islOk(i) && !rgh(sL, i), null, 8);
+    ribbon(i => offR[i] - W / 2, i => offR[i] + W / 2, .03, branchM, 8, i => islOk(i) && !rgh(sR, i), null, 8);
+    // rough routes: loose gravel with ruts
+    const gravelM = new T.MeshStandardMaterial({ map: tex(256, 256, (x, w, h) => {
+      speckle(x, w, h, th.space ? '#6a6b72' : th.ice ? '#c9d6de' : '#8a6e4c', .45, 14000, 3);
+      for (const u of [.3, .7]) for (let k = 0; k < 80; k++) { x.fillStyle = 'rgba(0,0,0,.12)'; x.fillRect(w * u - 8 + Math.random() * 16, Math.random() * h, 4, 14); }
+    }), roughness: 1, ...po(-2, -4) });
+    ribbon(i => -offL[i] - W / 2, i => -offL[i] + W / 2, .03, gravelM, 8, i => islOk(i) && rgh(sL, i), null, 8);
+    ribbon(i => offR[i] - W / 2, i => offR[i] + W / 2, .03, gravelM, 8, i => islOk(i) && rgh(sR, i), null, 8);
+    // drift zones: red/white kerbs along both edges of the route
+    const kerbT = tex(64, 64, (x, w, h) => { x.fillStyle = '#f2f2f2'; x.fillRect(0, 0, w, h); x.fillStyle = '#e0283a'; x.fillRect(0, 0, w, h / 2); });
+    const kerbM = new T.MeshStandardMaterial({ map: kerbT, roughness: .6, ...po(-4, -8) });
+    const dz = (arr, i) => (arr[i] | arr[(i + 1) % N]) & 2;
+    ribbon(i => -offL[i] - W / 2, i => -offL[i] - W / 2 + 1.2, .06, kerbM, 3, i => dz(sL, i));
+    ribbon(i => -offL[i] + W / 2 - 1.2, i => -offL[i] + W / 2, .06, kerbM, 3, i => dz(sL, i));
+    ribbon(i => offR[i] - W / 2, i => offR[i] - W / 2 + 1.2, .06, kerbM, 3, i => dz(sR, i));
+    ribbon(i => offR[i] + W / 2 - 1.2, i => offR[i] + W / 2, .06, kerbM, 3, i => dz(sR, i));
+    // boost pads: glowing scrolling chevrons
+    if (track.pads.length) {
+      const padT = tex(64, 128, (x, w, h) => {
+        x.fillStyle = '#062a4a'; x.fillRect(0, 0, w, h);
+        x.fillStyle = '#1fd8ff'; x.fillRect(0, 0, 5, h); x.fillRect(w - 5, 0, 5, h);
+        x.strokeStyle = '#7ff4ff'; x.lineWidth = 13; x.lineJoin = 'miter';
+        for (const y0 of [20, 84]) { x.beginPath(); x.moveTo(6, y0 + 30); x.lineTo(32, y0); x.lineTo(58, y0 + 30); x.stroke(); }
+      });
+      padT.repeat.set(1, 2);
+      const padM = new T.MeshBasicMaterial({ map: padT, color: night ? 0xffffff : 0xdff8ff, toneMapped: false, ...po(-6, -10) });
+      for (const pd of track.pads) {
+        const lat = track.sideC(pd.i, pd.side), p = track.pos(pd.i, lat);
+        const m = new T.Mesh(new T.PlaneGeometry(W * .62, 9), padM);
+        m.rotation.order = 'YXZ'; m.rotation.set(-Math.PI / 2, track.hd[pd.i] + Math.PI, 0);
+        m.position.set(p.x, p.y + .07, p.z); group.add(m);
+      }
+      anim.push(t => { padT.offset.y = -t * 1.6; });
+    }
     // painted edge lines + dashed centre lines per route
     ribbon(i => -offL[i] - W / 2 + .35, i => -offL[i] - W / 2 + .65, .04, lineM, 8, inFork);
     ribbon(i => offR[i] + W / 2 - .65, i => offR[i] + W / 2 - .35, .04, lineM, 8, inFork);
@@ -282,7 +316,19 @@ export function buildWorld(track, opts) {
     }
     const nat = natural(x, z);
     if (bi < 0) return { h: nat, d: 1e9 };
-    // with crossing tracks pick the lowest nearby sample so the ground sits under the bridge
+    // crossing layouts: if another pass of the road runs underneath, the ground follows the lower one
+    if (track.def.cross) {
+      let li = -1, ld = 1e18;
+      for (let a = -2; a <= 2; a++) for (let c = -2; c <= 2; c++) {
+        const l = hash.get((cx + a) + ',' + (cz + c)); if (!l) continue;
+        for (const i of l) {
+          let di = Math.abs(i - bi); di = Math.min(di, N - di);
+          if (di < 60 || ys[i] > ys[bi] - 5) continue;
+          const d = (xs[i] - x) ** 2 + (zs[i] - z) ** 2; if (d < ld) { ld = d; li = i; }
+        }
+      }
+      if (li >= 0 && Math.sqrt(ld) < W / 2 + 34) bi = li;
+    }
     track.locate(x, z, bi, tmp);
     const lat = tmp.lat, i = tmp.i;
     const lo = track.leftLimit(i) - 1.2, hi = track.rightLimit(i) + 1.6;
@@ -597,15 +643,43 @@ export function buildWorld(track, opts) {
     }
   }
   function buildBridges() {
-    const pillars = [];
-    for (let i = 0; i < N; i += 6) {
-      const g = terrainAt(xs[i], zs[i]).h;
-      const top = ys[i] - 3;
-      if (top - g > 1) {
-        for (const lat of [-W / 2 + 1, W / 2 - 1]) pillars.push({ x: xs[i] + rx[i] * lat, y: (top + g) / 2, z: zs[i] + rz[i] * lat, sx: 1.4, sy: top - g, sz: 1.4 });
+    // decks over another part of the track: concrete girders, parapets and piers beside the road below
+    if (!track.def.cross) return;
+    const piers = [], girders = [], deck = [];
+    const under = i => {
+      for (let j = 0; j < N; j += 2) {
+        let di = Math.abs(i - j); di = Math.min(di, N - di);
+        if (di < 60 || ys[j] > ys[i] - 5) continue;
+        if ((xs[j] - xs[i]) ** 2 + (zs[j] - zs[i]) ** 2 < (W + 30) ** 2) return j;
+      }
+      return -1;
+    };
+    for (let i = 0; i < N; i += 2) {
+      if (under(i) < 0) continue;
+      const hd = track.hd[i];
+      girders.push({ x: xs[i], y: ys[i] - 1.1, z: zs[i], sx: W + 3, sy: 1.6, sz: track.step * 2 + .05, ry: hd });
+      if (i % 8 === 0) for (const lat of [-W / 2 - 1, W / 2 + 1]) {
+        const x = xs[i] + rx[i] * lat, z = zs[i] + rz[i] * lat, r = terrainAt(x, z);
+        if (r.d < 2.5) continue; // never on the road below
+        const top = yAt(i, lat) - 1.6;
+        if (top - r.h > 1.5) piers.push({ x, y: (top + r.h) / 2, z, sx: 1.6, sy: top - r.h, sz: 2.2, ry: hd });
+      }
+      deck.push(i);
+    }
+    const conc = lam(night ? 0x4a4e5a : 0x9a9a9e);
+    inst(new T.BoxGeometry(1, 1, 1), conc, girders);
+    inst(new T.BoxGeometry(1, 1, 1), conc, piers);
+    // piers along the elevated approach as well
+    const more = [];
+    for (let i = 0; i < N; i += 10) {
+      for (const lat of [-W / 2 + .5, W / 2 - .5]) {
+        const x = xs[i] + rx[i] * lat, z = zs[i] + rz[i] * lat, r = terrainAt(x, z);
+        if (r.d < 2.5 && Math.abs(r.h - (yAt(i, lat) - .35)) < 1) continue;
+        const top = yAt(i, lat) - 2.8;
+        if (top - r.h > 2) more.push({ x, y: (top + r.h) / 2, z, sx: 1.3, sy: top - r.h, sz: 1.3 });
       }
     }
-    inst(new T.BoxGeometry(1, 1, 1), lam(0x5a5e6a), pillars);
+    inst(new T.CylinderGeometry(.5, .6, 1, 10), conc, more);
   }
 
   // ── weather particles ──

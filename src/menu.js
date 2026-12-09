@@ -1,7 +1,8 @@
 // All front-end screens plus the 3D showroom that sits behind them.
 import * as THREE from 'three';
 import { CARS, TRACKS, THEMES, CUPS, DIFFICULTY, UPGRADES, ACHIEVEMENTS, BOT_NAMES, BOT_COLORS, POINTS } from './config.js';
-import { buildTrack, trackPolylines } from './track.js';
+import { buildTrack } from './track.js';
+import { drawTrack, fitTrack, trackStats, KIND_COL, KIND_ICON, KIND_NAME } from './mapdraw.js';
 import { buildCar, repaint, disposeCar } from './carModels.js';
 import { getEnvMap } from './world.js';
 import { profile, save, saveNow, level, levelXp, upgradesOf, paintOf, resetProfile, owns, cupOpen, trackOpen, isFull, setFull } from './save.js';
@@ -29,6 +30,29 @@ const WX_ICON = {
   snow: '<svg viewBox="0 0 32 32"><g stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M16 4v24M5.6 10l20.8 12M5.6 22L26.4 10"/><path d="M13 6l3 3 3-3M13 26l3-3 3 3"/></g></svg>',
 };
 
+// Patch the live DOM to match freshly rendered HTML: no flicker, no replayed animations,
+// scroll positions, focus and already-drawn canvases are kept.
+function morph(a, b) {
+  if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) { a.replaceWith(b); return; }
+  if (a.nodeType === 3 || a.nodeType === 8) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+  if (a.nodeType !== 1) return;
+  const keep = a.tagName === 'CANVAS' && a._fit ? ['width', 'height'] : [];
+  for (const at of [...a.attributes]) if (!b.hasAttribute(at.name)) a.removeAttribute(at.name);
+  for (const at of [...b.attributes]) if (!keep.includes(at.name) && a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value);
+  if (a.tagName === 'INPUT' && document.activeElement !== a && a.value !== (b.getAttribute('value') ?? '')) a.value = b.getAttribute('value') ?? '';
+  if (a.tagName === 'CANVAS') return;
+  const ac = [...a.childNodes], bc = [...b.childNodes];
+  for (let k = 0; k < bc.length; k++) { if (k < ac.length) morph(ac[k], bc[k]); else a.appendChild(bc[k]); }
+  for (let k = bc.length; k < ac.length; k++) ac[k].remove();
+}
+const hsv2hex = (h, s, v) => { const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); }; return '#' + [f(5), f(3), f(1)].map(c => Math.round(c * 255).toString(16).padStart(2, '0')).join(''); };
+const hex2hsv = hex => {
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+  let h = 0; if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: (h * 60 + 360) % 360, s: mx ? d / mx : 0, v: mx };
+};
+
 export class Menu {
   constructor(app) {
     this.app = app; this.P = profile(); this.ui = $('ui');
@@ -37,6 +61,13 @@ export class Menu {
     this.buildShowroom();
     this.ui.addEventListener('click', e => this.onClick(e));
     this.ui.addEventListener('input', e => this.onInput(e));
+    this.ui.addEventListener('wheel', e => {
+      const st = e.target.closest && e.target.closest('.tracks'); if (!st) return;
+      const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (d) { e.preventDefault(); st.scrollLeft += d * (e.deltaMode === 1 ? 40 : 1); }
+    }, { passive: false });
+    this.ui.addEventListener('pointerdown', e => { if (e.target.closest('[data-drag]')) { e.preventDefault(); this.pickerDrag(e); } });
+    this.ui.addEventListener('change', e => { if (e.target.classList.contains('cp-hex')) this.pickerApply(true); });
     this.ui.addEventListener('pointerover', e => { if (e.target.closest && e.target.closest('.mm-item,.btn,.tc,.g-car,.cup')) { if (this._hov !== e.target) { this._hov = e.target; sfx.hover(); } } });
   }
 
@@ -44,25 +75,25 @@ export class Menu {
   buildShowroom() {
     const s = this.scene = new T.Scene();
     const bg = document.createElement('canvas'); bg.width = 2; bg.height = 512; const x = bg.getContext('2d');
-    const g = x.createLinearGradient(0, 0, 0, 512); g.addColorStop(0, '#060a1c'); g.addColorStop(.55, '#1a2350'); g.addColorStop(1, '#3a2a5a'); x.fillStyle = g; x.fillRect(0, 0, 2, 512);
+    const g = x.createLinearGradient(0, 0, 0, 512); g.addColorStop(0, '#f6f4f0'); g.addColorStop(.6, '#e4e0d9'); g.addColorStop(1, '#cfc9bf'); x.fillStyle = g; x.fillRect(0, 0, 2, 512);
     const bt = new T.CanvasTexture(bg); bt.colorSpace = T.SRGBColorSpace; s.background = bt;
-    s.environment = getEnvMap(this.app.renderer); s.environmentIntensity = .8;
-    s.add(new T.HemisphereLight(0xcfe0ff, 0x302040, .8));
-    const key = new T.DirectionalLight(0xfff0dd, 2.2); key.position.set(5, 9, 6); key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
+    s.environment = getEnvMap(this.app.renderer); s.environmentIntensity = 1;
+    s.add(new T.HemisphereLight(0xffffff, 0xb8b0a4, 1.3));
+    const key = new T.DirectionalLight(0xfff6ea, 2.4); key.position.set(5, 10, 6); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 6;
     Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 }); s.add(key);
-    const rim = new T.DirectionalLight(0xff4fd8, 1.6); rim.position.set(-6, 3, -6); s.add(rim);
-    const rim2 = new T.DirectionalLight(0x3fd1ff, 1.4); rim2.position.set(6, 2, -5); s.add(rim2);
+    const rim = new T.DirectionalLight(0xffffff, 1.2); rim.position.set(-6, 4, -6); s.add(rim);
+    const rim2 = new T.DirectionalLight(0xffd9c4, .9); rim2.position.set(6, 2, -5); s.add(rim2);
     const floorTex = document.createElement('canvas'); floorTex.width = floorTex.height = 512; const f = floorTex.getContext('2d');
-    const rg = f.createRadialGradient(256, 256, 20, 256, 256, 256); rg.addColorStop(0, '#2a3466'); rg.addColorStop(.5, '#151b3a'); rg.addColorStop(1, '#151b3a00'); f.fillStyle = rg; f.fillRect(0, 0, 512, 512);
-    f.strokeStyle = '#ffffff10'; for (let i = 0; i < 512; i += 32) { f.beginPath(); f.moveTo(i, 0); f.lineTo(i, 512); f.moveTo(0, i); f.lineTo(512, i); f.stroke(); }
+    const rg = f.createRadialGradient(256, 256, 20, 256, 256, 256); rg.addColorStop(0, '#d6d1c9'); rg.addColorStop(.55, '#e2ded7'); rg.addColorStop(1, '#e4e0d900'); f.fillStyle = rg; f.fillRect(0, 0, 512, 512);
+    f.strokeStyle = '#00000010'; for (let i = 0; i < 512; i += 32) { f.beginPath(); f.moveTo(i, 0); f.lineTo(i, 512); f.moveTo(0, i); f.lineTo(512, i); f.stroke(); }
     const ft = new T.CanvasTexture(floorTex); ft.colorSpace = T.SRGBColorSpace;
-    const floor = new T.Mesh(new T.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: ft, transparent: true, roughness: .4, metalness: .3 }));
+    const floor = new T.Mesh(new T.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: ft, transparent: true, roughness: .7, metalness: 0 }));
     floor.receiveShadow = true; s.add(floor);
     this.turn = new T.Group(); s.add(this.turn);
-    const disc = new T.Mesh(new T.CylinderGeometry(4.6, 4.8, .18, 64), new T.MeshStandardMaterial({ color: 0x1c2244, metalness: .8, roughness: .25 }));
-    disc.position.y = .09; disc.receiveShadow = true; this.turn.add(disc);
-    const ring = new T.Mesh(new T.TorusGeometry(4.7, .05, 8, 96), new T.MeshBasicMaterial({ color: 0xffd23f })); ring.rotation.x = Math.PI / 2; ring.position.y = .19; s.add(ring);
-    const ring2 = new T.Mesh(new T.TorusGeometry(5.6, .03, 8, 96), new T.MeshBasicMaterial({ color: 0x3fd1ff })); ring2.rotation.x = Math.PI / 2; ring2.position.y = .02; s.add(ring2);
+    const disc = new T.Mesh(new T.CylinderGeometry(4.6, 4.75, .14, 96), new T.MeshStandardMaterial({ color: 0x2a2b2f, metalness: .2, roughness: .55 }));
+    disc.position.y = .07; disc.receiveShadow = true; this.turn.add(disc);
+    const ring = new T.Mesh(new T.TorusGeometry(4.68, .035, 8, 128), new T.MeshBasicMaterial({ color: 0xff4f1a })); ring.rotation.x = Math.PI / 2; ring.position.y = .15; s.add(ring);
+    const ring2 = new T.Mesh(new T.TorusGeometry(5.5, .012, 6, 128), new T.MeshBasicMaterial({ color: 0x1a1a1a })); ring2.rotation.x = Math.PI / 2; ring2.position.y = .01; s.add(ring2);
     this.cam = new T.PerspectiveCamera(34, 1, .1, 200);
     this.camA = .8; this.camTarget = .8; this.drag = 0; this.offset = 0; this.offsetT = 0;
     const cv = this.app.renderer.domElement;
@@ -78,7 +109,7 @@ export class Menu {
     if (this.car && this.carId === id) { repaint(this.car, paint.c, paint.s); this.carKey = key; return; }
     if (this.car) { this.turn.remove(this.car); disposeCar(this.car); }
     const d = CARS.find(c => c.id === id);
-    this.car = buildCar(d, paint.c, paint.s, { number: 7 }); this.car.position.y = .18;
+    this.car = buildCar(d, paint.c, paint.s, { number: 7 }); this.car.position.y = .14;
     this.car.traverse(o => { if (o.isMesh) o.castShadow = true; });
     this.turn.add(this.car); this.carId = id; this.carKey = key;
     this.big = d.shape === 'monster';
@@ -110,6 +141,10 @@ export class Menu {
       else if (this.screen === 'main') { const items = this.ui.querySelectorAll('.mm-item'); items[this.sel] && items[this.sel].click(); }
       else { const p = this.ui.querySelector('[data-primary]'); if (p && !p.disabled) p.click(); }
     }
+    if (this.screen === 'quick') {
+      const mv = (keyPressed('ArrowRight') || anyPadPressed(15) ? 1 : 0) - (keyPressed('ArrowLeft') || anyPadPressed(14) ? 1 : 0);
+      if (mv) { const n = (this.P.quick.track + mv + TRACKS.length) % TRACKS.length, b = this.ui.querySelector(`[data-act="track:${n}"]`); if (b) b.click(); }
+    }
     if (this.screen === 'main') {
       const items = this.ui.querySelectorAll('.mm-item');
       const mv = (keyPressed('ArrowDown') || keyPressed('KeyS') || anyPadPressed(13) ? 1 : 0) - (keyPressed('ArrowUp') || keyPressed('KeyW') || anyPadPressed(12) ? 1 : 0);
@@ -117,10 +152,13 @@ export class Menu {
     }
   }
   render() { this.app.renderer.render(this.scene, this.cam); }
-  resize() { this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix(); }
+  resize() {
+    this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix();
+    const big = this.ui && this.ui.querySelector('.tp-map'); if (big && this.screen === 'quick') this.drawTrack(big, this.P.quick.track, 'big');
+  }
 
   // ── helpers ──
-  trackFor(i, rev) { const k = i + (rev ? 'R' : 'F'); return this.trackCache[k] ||= buildTrack(TRACKS[i], rev); }
+  trackFor(i) { return this.trackCache[i] ||= buildTrack(TRACKS[i]); }
   thumb(id, c, s) {
     const key = id + c + s; if (this.thumbCache[key]) return this.thumbCache[key];
     if (!this.tr) {
@@ -136,26 +174,28 @@ export class Menu {
     const url = this.tr.domElement.toDataURL('image/png'); this.ts.remove(m); disposeCar(m);
     return this.thumbCache[key] = url;
   }
-  drawTrack(cv, i, rev) {
-    const Tk = this.trackFor(i, rev), x = cv.getContext('2d'), w = cv.width, h = cv.height, b = Tk.bounds;
-    const th = THEMES[TRACKS[i].theme];
-    const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, th.sky[0]); g.addColorStop(1, th.sky[1]);
-    x.fillStyle = g; x.fillRect(0, 0, w, h); x.fillStyle = '#0b1020aa'; x.fillRect(0, 0, w, h);
-    const pad = 16, sc = Math.min((w - 2 * pad) / (b.x1 - b.x0), (h - 2 * pad) / (b.z1 - b.z0));
-    const X = v => (v - b.cx) * sc + w / 2, Y = v => (v - b.cz) * sc + h / 2;
-    x.lineJoin = x.lineCap = 'round';
-    const seg = (a, bb, lw, col) => { x.beginPath(); for (let k = a; k <= bb; k += 2) { const q = k % Tk.N; k === a ? x.moveTo(X(Tk.xs[q]), Y(Tk.zs[q])) : x.lineTo(X(Tk.xs[q]), Y(Tk.zs[q])); } x.lineWidth = lw; x.strokeStyle = col; x.stroke(); };
-    const lines = trackPolylines(Tk, 2);
-    const poly = (lw, col) => { x.beginPath(); for (const pl of lines) pl.forEach((p, k) => k ? x.lineTo(X(p[0]), Y(p[1])) : x.moveTo(X(p[0]), Y(p[1]))); x.lineWidth = lw; x.strokeStyle = col; x.stroke(); };
-    poly(10, '#000000b0'); poly(5, '#ffffff');
-    for (const f of Tk.forks) { const i = Math.round((f.a + f.b) / 2); x.fillStyle = '#3fd1ff'; x.font = 'bold 11px system-ui'; x.fillText('⑂', X(Tk.xs[i]) - 3, Y(Tk.zs[i]) + 4); }
-    // start + direction arrow
-    const q = 0, hd = Tk.hd[0]; const A = X(Tk.xs[q]), B = Y(Tk.zs[q]);
-    x.fillStyle = '#fff'; x.beginPath(); x.arc(A, B, 4.5, 0, 7); x.fill();
-    const m = Math.round(Tk.N * .5), fx = Math.sin(Tk.hd[m]), fy = Math.cos(Tk.hd[m]), C = X(Tk.xs[m]), D = Y(Tk.zs[m]);
-    x.beginPath(); x.moveTo(C + fx * 8, D + fy * 8); x.lineTo(C - fx * 4 + fy * 5, D - fy * 4 - fx * 5); x.lineTo(C - fx * 4 - fy * 5, D - fy * 4 + fx * 5); x.closePath(); x.fill();
-    for (const bj of Tk.branchJumps) { const l = bj.side < 0 ? -Tk.offL[bj.i] : Tk.offR[bj.i]; x.fillStyle = '#ff7a3c'; x.beginPath(); x.arc(X(Tk.xs[bj.i] + Tk.rx[bj.i] * l), Y(Tk.zs[bj.i] + Tk.rz[bj.i] * l), 4, 0, 7); x.fill(); }
-    for (const j of Tk.jumps) { x.fillStyle = '#ff7a3c'; x.beginPath(); x.arc(X(Tk.xs[j]), Y(Tk.zs[j]), 4, 0, 7); x.fill(); }
+  // track map on a canvas (card or big preview), drawn once per canvas element
+  drawTrack(cv, i, style = 'card') {
+    if (style === 'big') {
+      // size the canvas to its box so every track fills the same area at full resolution
+      const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+      if (W > 20 && H > 20 && (cv.width !== W || cv.height !== H)) { cv.width = W; cv.height = H; cv._drawn = null; }
+      cv._fit = true;
+    }
+    const key = i + style + cv.width + 'x' + cv.height;
+    if (cv._drawn === key) return; cv._drawn = key;
+    const Tk = this.trackFor(i), x = cv.getContext('2d'), w = cv.width, h = cv.height;
+    x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, w, h);
+    const k = style === 'big' ? w / 720 : 1;
+    const px = fitTrack(x, Tk, w, h, style === 'big' ? 22 * k : 10);
+    drawTrack(x, Tk, px / k, style);
+    x.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  // keep the chosen track visible in the strip
+  revealTrack(smooth) {
+    const strip = this.ui.querySelector('.tracks'), on = strip && strip.querySelector('.tc.on'); if (!on) return;
+    const l = on.offsetLeft - strip.offsetLeft, r = l + on.offsetWidth;
+    if (l < strip.scrollLeft || r > strip.scrollLeft + strip.clientWidth) strip.scrollTo({ left: l - (strip.clientWidth - on.offsetWidth) / 2, behavior: smooth ? 'smooth' : 'auto' });
   }
   playerCfg(slot = 1) {
     const P = this.P, id = slot === 2 ? P.car2 : P.car, p = paintOf(id);
@@ -170,6 +210,8 @@ export class Menu {
 
   // ── screen router ──
   show(name, params = {}) {
+    const same = this.screen === name && !this.overlay;
+    if (!same) this._shownTrack = null;
     this.screen = name; this.params = params; this.overlay = false;
     this.ui.style.display = '';
     const P = this.P;
@@ -178,7 +220,13 @@ export class Menu {
     this.showCar(carForView, paintOf(carForView));
     this.offsetT = { main: .18, garage: 0, title: 0, career: .0, cup: 0, quick: .25 }[name] ?? 0;
     const html = this['scr_' + name](params);
-    this.ui.innerHTML = html;
+    const cur = this.ui.firstElementChild;
+    if (same && cur) {
+      const tpl = document.createElement('div'); tpl.innerHTML = html;
+      const next = tpl.firstElementChild;
+      if (next && cur.className === next.className) { morph(cur, next); while (this.ui.children.length > 1) this.ui.lastElementChild.remove(); }
+      else this.ui.innerHTML = html;
+    } else this.ui.innerHTML = html;
     this.after && this.after(); this.after = null;
     if (name === 'main') { const items = this.ui.querySelectorAll('.mm-item'); this.sel = clamp(this.sel, 0, items.length - 1); items[this.sel]?.classList.add('sel'); }
   }
@@ -203,7 +251,7 @@ export class Menu {
       ['📊', 'RECORDS', 'Best laps, achievements and stats', 'go:records'],
       ['⚙️', 'SETTINGS', 'Audio, graphics and controls', 'go:settings'],
     ];
-    return `<div class="screen mainmenu">${this.topbar('<span style="color:#fff">APEX</span> ULTIMATE', null)}
+    return `<div class="screen mainmenu">${this.topbar('APEX <span class="thin">ULTIMATE</span>', null)}
       <div class="mm-list">${items.map(i => `<button class="mm-item" data-act="${i[3]}"><span class="ic">${i[0]}</span><span><b>${i[1]}</b><small>${i[2]}</small></span></button>`).join('')}</div>
       <div class="mm-car"><small>YOUR CAR</small><b>${d.n}</b><small>${KEY_HELP.solo.split(' · ').slice(0, 5).join(' · ')}</small></div></div>`;
   }
@@ -217,7 +265,7 @@ export class Menu {
     const step = (label, key, v) => `<div class="row"><span>${label}</span><button class="stp" data-act="step:${key}:-1">−</button><b class="v">${v}</b><button class="stp" data-act="step:${key}:1">+</button></div>`;
     if (!TRACKS[q.track]) q.track = 0;
     const tr = TRACKS[q.track];
-    const best = P.best[tr.id + (q.reverse ? 'R' : 'F')];
+    const best = P.best[tr.id + 'F'];
     let opts = '';
     if (kind === 'quick' || kind === 'split') {
       opts += `<h2>MODE</h2>${seg('mode', [['race', 'RACE'], ['elim', 'ELIMINATION'], ['items', 'POWER-UPS']], q.mode)}`;
@@ -240,18 +288,31 @@ export class Menu {
       const id = slot === 2 ? P.car2 : P.car, d = CARS.find(c => c.id === id), pt = paintOf(id);
       return `<div class="carcard"><img src="${this.thumb(id, pt.c, pt.s)}"><div style="flex:1"><small>${kind === 'split' ? 'PLAYER ' + slot : 'YOUR CAR'}</small><b>${d.n}</b></div><button class="btn ghost sm" data-act="garage:${slot}">CHANGE</button></div>`;
     };
-    this.after = () => this.ui.querySelectorAll('.tc canvas').forEach(cv => this.drawTrack(cv, +cv.dataset.i, q.reverse));
-    return `<div class="screen">${this.topbar(titles[kind])}
+    this.after = () => {
+      this.ui.querySelectorAll('.tc canvas').forEach(cv => this.drawTrack(cv, +cv.dataset.i, 'card'));
+      const big = this.ui.querySelector('.tp-map'); if (big) this.drawTrack(big, q.track, 'big');
+      if (this._shownTrack !== q.track) { this.revealTrack(this._shownTrack != null); this._shownTrack = q.track; }
+    };
+    const Tk = this.trackFor(q.track), st = trackStats(Tk), open = trackOpen(tr);
+    const kinds = [...new Set(Tk.forks.flatMap(f => f.kinds.flat()))].filter(k => KIND_ICON[k]);
+    const stat = (v, l) => `<div><b>${v}</b><small>${l}</small></div>`;
+    const preview = `<div class="tp ${open ? '' : 'locked'}"><div class="tp-mapbox"><canvas class="tp-map" width="720" height="400"></canvas>
+        <div class="tp-badges">${best ? `<span>RECORD <b>${fmtTime(best)}</b></span>` : ''}${open ? '' : `<span class="lk">🔒 Top 3 in the ${CUPS.find(c => c.id === tr.lock).n}</span>`}</div></div>
+      <div class="tp-info"><div class="tp-name"><small>${THEMES[tr.theme].space ? 'SPACE' : tr.theme.toUpperCase()}${tr.gravity ? ' · LOW GRAVITY' : ''}</small><b>${tr.n}</b></div>
+        <div class="tp-desc">${tr.d}</div>
+        <div class="tp-stats">${stat(st.km.toFixed(2), 'KM')}${stat(Math.round(st.rise) + 'm', 'ELEVATION')}${stat(st.splits, 'SPLITS')}${stat(st.jumps, 'JUMPS')}${stat(st.bridges, 'BRIDGES')}</div>
+        ${kinds.length ? `<div class="tp-legend">${kinds.map(k => `<span style="--k:${KIND_COL[k]}"><i>${KIND_ICON[k]}</i>${KIND_NAME[k]}</span>`).join('')}</div>` : ''}
+        </div></div>`;
+    return `<div class="screen setup">${this.topbar(titles[kind])}
       <div class="cols">
-        <div class="panel glass"><h2>TRACK</h2><div class="tracks">${TRACKS.map((t, i) => { const open = trackOpen(t), Tk = this.trackFor(i, false); return `<div class="tc ${i === q.track ? 'on' : ''} ${open ? '' : 'locked'}" data-act="track:${i}"><canvas data-i="${i}" width="220" height="143"></canvas><span class="tag">${(Tk.L / 1000).toFixed(1)} KM</span>${Tk.forks.length ? `<span class="tag fk">⑂ ${Tk.forks.length}</span>` : ''}${open ? '' : `<span class="lockv">🔒<small>Top 3 in ${CUPS.find(c => c.id === t.lock).n}</small></span>`}<b>${t.n}</b><small>${t.theme.toUpperCase()}${t.gravity ? ' · LOW G' : ''}</small></div>`; }).join('')}</div>
-          <div class="row" style="margin-top:12px"><span>Reverse</span><button class="toggle ${q.reverse ? 'on' : ''}" data-act="toggle:reverse"></button><small>${tr.d}</small></div></div>
+        <div class="panel glass trackpanel"><h2>TRACK</h2>${preview}<div class="tstrip"><button class="tarr" data-act="tscroll:-1" aria-label="Previous tracks">‹</button><div class="tracks">${TRACKS.map((t, i) => { const op = trackOpen(t); return `<button class="tc ${i === q.track ? 'on' : ''} ${op ? '' : 'locked'}" data-act="track:${i}"><canvas data-i="${i}" width="200" height="120"></canvas>${op ? '' : '<span class="lockv">🔒</span>'}<b>${t.n}</b></button>`; }).join('')}</div><button class="tarr" data-act="tscroll:1" aria-label="More tracks">›</button></div></div>
         <div class="panel glass">${opts}<h2 style="margin-top:14px">CAR</h2>${carCard(1)}${kind === 'split' ? carCard(2) + `<div class="keys">${KEY_HELP.p1}<br>${KEY_HELP.p2}<br>${KEY_HELP.pad}</div>` : ''}
           <div class="startbar">${trackOpen(tr) ? `<button class="btn big" data-act="start:${kind}" data-primary>START</button>` : `<button class="btn big" disabled>🔒 LOCKED</button>`}</div></div>
       </div></div>`;
   }
 
   startTutorial() {
-    const cfg = { mode: 'tutorial', track: Math.max(0, TRACKS.findIndex(t => t.id === 'sakura')), reverse: false, laps: 1, bots: 0, diff: 0, weather: 'clear', wear: false, players: [this.playerCfg(1)] };
+    const cfg = { mode: 'tutorial', track: Math.max(0, TRACKS.findIndex(t => t.id === 'sakura')), laps: 1, bots: 0, diff: 0, weather: 'clear', wear: false, players: [this.playerCfg(1)] };
     save(); this.app.startRace(cfg);
   }
 
@@ -294,7 +355,7 @@ export class Menu {
     const players = [this.playerCfg(1)];
     if (kind === 'split') players.push(this.playerCfg(2));
     if (kind === 'split' && players[1].carId === players[0].carId && players[1].color === players[0].color) { players[1].color = '#2fa8ff'; }
-    const cfg = { mode, track: q.track, reverse: q.reverse, laps: mode === 'elim' ? Infinity : q.laps, bots: kind === 'split' ? Math.min(q.bots, 10) : Math.max(1, q.bots), diff: q.diff, weather: q.weather, wear: q.wear && (mode === 'race' || mode === 'items'), players };
+    const cfg = { mode, track: q.track, laps: mode === 'elim' ? Infinity : q.laps, bots: kind === 'split' ? Math.min(q.bots, 10) : Math.max(1, q.bots), diff: q.diff, weather: q.weather, wear: q.wear && (mode === 'race' || mode === 'items'), players };
     save(); this.app.startRace(cfg);
   }
 
@@ -306,19 +367,19 @@ export class Menu {
       <div class="desc" style="margin-top:10px">Finish a cup in the top 3 to unlock the next one. Points: ${POINTS.join(' · ')}</div>
       <div class="cups">${CUPS.map(c => {
         const best = P.cups[c.id], u = unlocked(c), prog = P.career && P.career.cup === c.id;
-        return `<div class="cup glass ${u ? '' : 'locked'}" style="border-color:${prog ? c.color : 'transparent'}" data-act="${u ? 'cup:' + c.id : 'deny'}">
+        return `<div class="cup glass ${u ? '' : 'locked'} ${prog ? 'prog' : ''}" style="--cc:${c.color}" data-act="${u ? 'cup:' + c.id : 'deny'}">
           ${best ? `<div class="medal">${['🥇', '🥈', '🥉'][best - 1] || '✔️'}</div>` : ''}
-          <div class="trophy">${TROPHY[c.id]}</div><b style="color:${c.color}">${c.n}</b><small>${c.d}</small>
+          <div class="trophy">${TROPHY[c.id]}</div><b>${c.n}</b><small>${c.d}</small>
           <div class="desc">${DIFFICULTY[c.diff].n} AI · ${c.laps} laps · Prize ₵${fmtNum(c.prize)}${prog ? `<br><b style="color:${c.color}">IN PROGRESS · Race ${P.career.idx + 1}/${c.races.length}</b>` : ''}</div></div>`;
       }).join('')}</div></div>`;
   }
   scr_cup(p) {
     const P = this.P, cup = CUPS.find(c => c.id === p.id);
     const C = P.career && P.career.cup === cup.id ? P.career : null;
-    const races = cup.races.map(([tid, rev], k) => {
+    const races = cup.races.map(([tid], k) => {
       const t = TRACKS.find(x => x.id === tid), done = C && k < C.idx, cur = C ? k === C.idx : k === 0;
       let res = ''; if (done) { const r = C.results[k].find(x => x.name === P.name); res = r ? ordinal(r.pos) : ''; }
-      return `<div class="${done ? 'done' : ''} ${cur ? 'cur' : ''}"><b style="width:24px">${k + 1}</b><span style="flex:1">${t.n}${rev ? ' <small>(Reverse)</small>' : ''}</span><b>${res}</b></div>`;
+      return `<div class="${done ? 'done' : ''} ${cur ? 'cur' : ''}"><b style="width:24px">${k + 1}</b><span style="flex:1">${t.n}</span><b>${res}</b></div>`;
     }).join('');
     let table = '';
     if (C) {
@@ -339,8 +400,8 @@ export class Menu {
       const roster = names.map((n, k) => ({ name: n, carId: pool[k % pool.length].id, color: BOT_COLORS[k % BOT_COLORS.length], stripe: ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][k % 4] }));
       P.career = { cup: id, idx: 0, pts: Object.fromEntries([[P.name, 0], ...roster.map(r => [r.name, 0])]), results: [], roster };
     }
-    const C = P.career, [tid, rev] = cup.races[C.idx];
-    const cfg = { mode: 'race', track: TRACKS.findIndex(t => t.id === tid), reverse: !!rev, laps: cup.laps, bots: 7, diff: cup.diff, weather: 'auto', wear: cup.laps >= 4, players: [this.playerCfg(1)], cup: id, roster: C.roster };
+    const C = P.career, [tid] = cup.races[C.idx];
+    const cfg = { mode: 'race', track: TRACKS.findIndex(t => t.id === tid), laps: cup.laps, bots: 7, diff: cup.diff, weather: 'auto', wear: cup.laps >= 4, players: [this.playerCfg(1)], cup: id, roster: C.roster };
     saveNow(); this.app.startRace(cfg);
   }
 
@@ -361,7 +422,7 @@ export class Menu {
     const ed = this.paintEd || 'c';
     const paint = owned ? `<div class="seg" style="margin-bottom:8px"><button class="${ed === 'c' ? 'on' : ''}" data-act="ped:c">BODY</button><button class="${ed === 's' ? 'on' : ''}" data-act="ped:s">STRIPE</button></div>
       <div class="sw">${PAL.map(c => `<button style="background:${c}" class="${pt[ed].toLowerCase() === c ? 'on' : ''}" data-act="paint:${view}:${c}"></button>`).join('')}</div>
-      <div class="row"><span>Custom</span><input type="color" value="${pt[ed]}" data-paint="${view}"><button class="btn ghost sm" data-act="paintreset:${view}">RESET</button></div>` : '';
+      ${this.picker(view, pt[ed])}` : '';
     let action;
     if (!owned) action = `<button class="btn big" data-act="buy:${view}" data-primary ${P.credits < d.price ? 'disabled' : ''}>BUY ₵${fmtNum(d.price)}</button>`;
     else if (view !== cur) action = `<button class="btn big" data-act="pick:${view}:${slot}" data-primary>SELECT</button>`;
@@ -373,11 +434,44 @@ export class Menu {
           <div class="panel glass"><h2>UPGRADES</h2>${upg}</div>${owned ? `<div class="panel glass"><h2>PAINT</h2>${paint}</div>` : ''}</div></div></div>`;
   }
 
+  // custom colour: saturation/brightness field + hue strip + hex entry
+  picker(id, hex) {
+    const cp = this.cp && this.cp.hex === hex.toLowerCase() ? this.cp : (this.cp = { ...hex2hsv(hex), hex: hex.toLowerCase() });
+    return `<div class="cpk" data-cp="${id}">
+      <div class="cp-sv" data-drag="sv" style="--hue:hsl(${cp.h} 100% 50%)"><i style="left:${cp.s * 100}%;top:${(1 - cp.v) * 100}%"></i></div>
+      <div class="cp-hue" data-drag="hue"><i style="left:${cp.h / 3.6}%"></i></div>
+      <div class="cp-row"><span class="cp-sw" style="background:${hex}"></span><input class="cp-hex" value="${hex.toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off"><button class="btn ghost sm" data-act="paintreset:${id}">RESET</button></div></div>`;
+  }
+  pickerApply(final) {
+    const root = this.ui.querySelector('.cpk'); if (!root) return;
+    const id = root.dataset.cp, ed = this.paintEd || 'c', cp = this.cp, hex = hsv2hex(cp.h, cp.s, cp.v);
+    cp.hex = hex;
+    root.querySelector('.cp-sv').style.setProperty('--hue', `hsl(${cp.h} 100% 50%)`);
+    Object.assign(root.querySelector('.cp-sv i').style, { left: cp.s * 100 + '%', top: (1 - cp.v) * 100 + '%' });
+    root.querySelector('.cp-hue i').style.left = cp.h / 3.6 + '%';
+    root.querySelector('.cp-sw').style.background = hex;
+    const inp = root.querySelector('.cp-hex'); if (document.activeElement !== inp) inp.value = hex.toUpperCase();
+    this.P.paint[id] = { ...paintOf(id), [ed]: hex }; this.showCar(id, paintOf(id));
+    if (final) { save(); this.thumbCache = {}; this.show(this.screen, this.params); }
+  }
+  pickerDrag(e) {
+    const el = e.target.closest('[data-drag]'); if (!el) return false;
+    const kind = el.dataset.drag, rect = el.getBoundingClientRect();
+    const move = ev => {
+      const u = clamp((ev.clientX - rect.left) / rect.width, 0, 1), v = clamp((ev.clientY - rect.top) / rect.height, 0, 1);
+      if (kind === 'sv') { this.cp.s = u; this.cp.v = 1 - v; } else this.cp.h = u * 359.9;
+      this.pickerApply(false);
+    };
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); this.pickerApply(true); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); move(e);
+    return true;
+  }
+
   scr_records() {
     const P = this.P, tab = this.recTab || 'laps';
     let body = '';
     if (tab === 'laps') {
-      body = `<div class="standings">${TRACKS.map(t => `<div><b></b><u style="background:${THEMES[t.theme].sky[1]}"></u><span>${t.n}</span><span>${fmtTime(P.best[t.id + 'F'])}</span><b>${fmtTime(P.best[t.id + 'R'])} <small>rev</small></b></div>`).join('')}</div>`;
+      body = `<div class="standings">${TRACKS.map(t => `<div><b></b><u style="background:${THEMES[t.theme].sky[1]}"></u><span>${t.n}</span><span></span><b>${fmtTime(P.best[t.id + 'F'])}</b></div>`).join('')}</div>`;
     } else if (tab === 'ach') {
       const n = ACHIEVEMENTS.filter(a => P.ach[a.id]).length;
       body = `<div class="desc">${n} / ${ACHIEVEMENTS.length} unlocked</div><div class="ach">${ACHIEVEMENTS.map(a => `<div class="${P.ach[a.id] ? 'got' : ''}"><span class="ic">${ACH_ICON[a.id] || '🏆'}</span><div><b>${a.n}</b><small>${a.d}</small></div></div>`).join('')}</div>`;
@@ -426,7 +520,7 @@ export class Menu {
     const t = TRACKS[r.cfg.track];
     const extra = r.mode === 'trial' ? '<button class="btn ghost" data-act="endsession">END SESSION</button>' : '';
     this.overlayHtml(`<div class="modal glass">${settings ? `<h1>SETTINGS</h1>${this.settingsBody()}<div class="btns"><button class="btn" data-act="pausemenu" data-back>BACK</button></div>` :
-      `<h1>PAUSED</h1><div>${t.n}${r.cfg.reverse ? ' (Reverse)' : ''} · ${{ race: 'Race', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[r.mode]}</div>
+      `<h1>PAUSED</h1><div>${t.n} · ${{ race: 'Race', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[r.mode]}</div>
       <div class="btns"><button class="btn" data-act="resume" data-back>RESUME</button><button class="btn ghost" data-act="restart">RESTART</button><button class="btn ghost" data-act="psettings">SETTINGS</button>${extra}<button class="btn ghost" data-act="quit">QUIT</button></div>
       <div class="keys">${r.split ? KEY_HELP.p1 + '<br>' + KEY_HELP.p2 : KEY_HELP.solo}<br>${KEY_HELP.pad}</div>`}</div>`);
   }
@@ -440,7 +534,7 @@ export class Menu {
     else if (res.mode === 'drift') title = fmtNum(res.drift[0] || 0) + ' PTS';
     else if (res.split) { const w = res.rows.find(r => r.player >= 0); title = (w.player === 0 ? 'PLAYER 1' : 'PLAYER 2') + ' WINS'; }
     else if (me) title = me.pos === 1 ? '🏆 VICTORY!' : ordinal(me.pos) + ' PLACE';
-    const sub = `${TRACKS[res.track].n}${res.reverse ? ' (Reverse)' : ''} · ${{ race: 'Race', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[res.mode]}${res.newRecord ? ' · <b style="color:var(--y)">NEW RECORD</b>' : ''}`;
+    const sub = `${TRACKS[res.track].n} · ${{ race: 'Race', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[res.mode]}${res.newRecord ? ' · <b style="color:var(--y)">NEW RECORD</b>' : ''}`;
     const rows = res.mode === 'trial' || res.mode === 'drift' || res.mode === 'tutorial' ? '' : `<div class="rtab"><div class="hd"><b>POS</b><u style="border:0"></u><span>DRIVER</span><span>TIME</span><span>BEST LAP</span></div>${res.rows.map(r => `<div class="${r.player >= 0 ? 'me' : ''}"><b>${r.pos}</b><u style="background:${r.color}"></u><span>${r.name} <small>${CARS.find(c => c.id === r.car).n}</small></span><span>${r.eliminated ? 'OUT' : r.time == null ? '—' : r.pos === 1 ? fmtTime(r.time) : '+' + (r.gap ?? 0).toFixed(2) + 's'}</span><span>${fmtTime(r.best)}</span></div>`).join('')}</div>`;
     const trial = res.mode === 'trial' && me ? `<div class="rewards"><div><small>BEST LAP</small><b>${fmtTime(me.best)}</b></div><div><small>RECORD</small><b>${fmtTime(P.best[res.trackKey])}</b></div></div>` : '';
     const rew = !res.split ? `<div class="rewards"><div><small>CREDITS</small><b>+₵${fmtNum(out.credits)}</b></div><div><small>XP</small><b>+${out.xp}</b></div><div><small>BANK</small><b>₵${fmtNum(P.credits)}</b></div></div><div class="desc" style="text-align:center">${out.lines.join(' · ')}</div>` : '';
@@ -463,14 +557,17 @@ export class Menu {
       P.settings[t.dataset.set] = +t.value; const lab = t.parentElement.querySelector('b'); if (lab) lab.textContent = Math.round(t.value * 100) + '%';
       this.app.applySettings();
     }
-    if (t.dataset.paint) { const id = t.dataset.paint, ed = this.paintEd || 'c'; P.paint[id] = { ...paintOf(id), [ed]: t.value }; save(); this.showCar(id, paintOf(id)); }
+    if (t.classList.contains('cp-hex')) {
+      let v = t.value.trim(); if (v[0] !== '#') v = '#' + v;
+      if (/^#[0-9a-f]{6}$/i.test(v)) { Object.assign(this.cp, hex2hsv(v)); this.pickerApply(false); }
+    }
   }
   onClick(e) {
     const el = e.target.closest('[data-act]'); if (!el) return;
     const [a, b, c] = el.dataset.act.split(':');
     const P = this.P, q = P.quick, app = this.app;
     const re = () => this.show(this.screen, this.params);
-    if (a !== 'deny') sfx.click();
+    if (a !== 'deny' && a !== 'gear') sfx.click();
     switch (a) {
       case 'title': this.startFromTitle(); break;
       case 'back': sfx.back(); this.show(el.dataset.back || 'main', this.params.retParams || {}); break;
@@ -481,11 +578,11 @@ export class Menu {
       case 'deny': sfx.deny(); break;
       case 'track': q.track = +b; if (q.weather !== 'auto' && THEMES[TRACKS[+b].theme].space && (q.weather === 'rain' || q.weather === 'snow')) q.weather = 'auto'; save(); re(); break;
       case 'tutorial': this.startTutorial(); break;
+      case 'tscroll': { const st = this.ui.querySelector('.tracks'); if (st) st.scrollBy({ left: +b * st.clientWidth * .85, behavior: 'smooth' }); break; }
       case 'gear': {
         const now = performance.now();
         if (now - (this.gT || 0) > 1400) this.gN = 0;
         this.gT = now; this.gN = (this.gN || 0) + 1;
-        el.classList.remove('spin'); void el.offsetWidth; el.classList.add('spin');
         if (this.gN >= 7) { this.gN = 0; this.vault(); }
         break;
       }
