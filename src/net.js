@@ -1,0 +1,163 @@
+// Online multiplayer: private lobbies over peer-to-peer WebRTC (Trystero, Nostr signalling).
+// No game server: the lobby creator is the host. The host owns the lobby state, the race
+// settings and the AI bots; every player simulates their own car and streams its state.
+import { joinRoom } from 'trystero';
+
+const APP_ID = 'rocrubio/apex-arcade-racing/online-v1';
+const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0, 1: easy to read out loud
+export const MAX_PLAYERS = 6;
+export const CODE_LEN = 6;
+
+// 6 random characters, fresh every time (32 symbols → uniform from a random byte)
+export function newCode() {
+  const b = crypto.getRandomValues(new Uint8Array(CODE_LEN));
+  return [...b].map(x => ALPHA[x % ALPHA.length]).join('');
+}
+export const cleanCode = s => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').split('').filter(ch => ALPHA.includes(ch)).join('').slice(0, CODE_LEN);
+
+// Anything from another player is untrusted: keep names to plain text and colours to #rrggbb
+export const safeName = n => String(n || 'Driver').replace(/[<>&"'`\\]/g, '').trim().slice(0, 16) || 'Driver';
+const safeColor = (c, d) => /^#[0-9a-f]{6}$/i.test(c || '') ? c : d;
+const safeUp = u => { const o = {}; for (const k of ['engine', 'tires', 'nitro', 'armor']) o[k] = Math.max(0, Math.min(3, Math.round(+(u && u[k]) || 0))); return o; };
+export const safeCar = c => ({ carId: String((c && c.carId) || '').slice(0, 24), color: safeColor(c && c.color, '#d8262f'), stripe: safeColor(c && c.stripe, '#ffffff'), upgrades: safeUp(c && c.upgrades) });
+const safePlayer = p => ({ id: String(p.id), name: safeName(p.name), car: safeCar(p.car), status: p.status === 'race' ? 'race' : 'lobby', host: !!p.host });
+
+// Public STUN, plus a free public TURN relay for players behind strict networks
+const TURN = [
+  { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
+];
+
+export class NetLobby {
+  constructor() {
+    this.room = null; this.code = ''; this.isHost = false; this.selfId = null; this.hostId = null;
+    this.players = []; this.settings = null; this.status = 'idle'; this.error = '';
+    this.offset = 0; this.bestRtt = Infinity; // host clock − local clock (ms)
+    this.listeners = new Set(); this.raceHandlers = null; this.timers = [];
+  }
+
+  on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+  emit(kind, data) { for (const fn of [...this.listeners]) { try { fn(kind, data); } catch (e) { console.error(e); } } }
+
+  me() { return this.players.find(p => p.id === this.selfId); }
+  hostNow() { return Date.now() + this.offset; }
+
+  async open(code, asHost, info, settings) {
+    this.close(true);
+    this.code = code; this.isHost = asHost; this.status = 'connecting'; this.error = '';
+    this.info = info; // { name, car: { carId, color, stripe, upgrades } }
+    const room = this.room = joinRoom({ appId: APP_ID, password: 'apex:' + code, identity: 'none', maxUsers: MAX_PLAYERS, turnConfig: TURN }, 'lobby-' + code);
+    const act = n => room.makeAction(n);
+    this.a = { lobby: act('lobby'), hello: act('hello'), full: act('full'), start: act('start'), st: act('st'), ev: act('ev'), ping: act('ping'), pong: act('pong') };
+    const self = await room.getSelf();
+    if (this.room !== room) return; // closed while connecting
+    this.selfId = self.peerId;
+
+    room.onError(err => { console.warn('[net]', err.code, err.message); if (err.code === 'room-full' && this.status === 'connecting') this.fail('That lobby is full (6/6).'); });
+    room.onPeerJoin(({ peerId }) => { if (this.status !== 'closed') this.sendHello(peerId); });
+    room.onPeerLeave(({ peerId }) => this.peerLeft(peerId));
+
+    this.a.hello.onMessage((d, { peerId }) => this.gotHello(d, peerId));
+    this.a.lobby.onMessage((d, { peerId }) => this.gotLobby(d, peerId));
+    this.a.full.onMessage((_, { peerId }) => { if (!this.isHost && this.status === 'connecting') this.fail('That lobby is full (6/6).'); });
+    this.a.start.onMessage((d, { peerId }) => { if (peerId === this.hostId) this.emit('start', d); });
+    this.a.st.onMessage((d, { peerId }) => this.raceHandlers?.state(d, peerId));
+    this.a.ev.onMessage((d, { peerId }) => this.raceHandlers?.event(d, peerId));
+    this.a.ping.onMessage((d, { peerId }) => { if (this.isHost) this.a.pong.send({ t0: d.t0, th: Date.now() }, { target: peerId }); });
+    this.a.pong.onMessage((d, { peerId }) => {
+      if (peerId !== this.hostId) return;
+      const now = Date.now(), rtt = now - d.t0;
+      if (rtt <= this.bestRtt * 1.5 || rtt < 250) { this.offset = d.th + rtt / 2 - now; this.bestRtt = Math.min(this.bestRtt, rtt); }
+    });
+
+    if (asHost) {
+      this.hostId = this.selfId; this.offset = 0; this.bestRtt = 0;
+      this.settings = settings;
+      this.players = [{ id: this.selfId, name: info.name, car: info.car, status: 'lobby', host: true }];
+      this.status = 'lobby';
+      this.emit('update');
+    } else {
+      this.emit('update');
+      // no host answered → the code is wrong or the lobby is gone
+      this.timers.push(setTimeout(() => { if (this.status === 'connecting') this.fail('No lobby found with code ' + code + '. Check the code and that the host is still in the lobby.'); }, 25000));
+    }
+  }
+
+  fail(msg) { this.error = msg; this.close(true); this.status = 'error'; this.emit('update'); }
+
+  close(silent) {
+    for (const t of this.timers) clearTimeout(t); this.timers = [];
+    if (this.room) { const r = this.room; this.room = null; r.leave().catch(() => {}); }
+    this.players = []; this.hostId = null; this.selfId = null; this.status = 'closed'; this.raceHandlers = null;
+    this.offset = 0; this.bestRtt = Infinity;
+    if (!silent) this.emit('update');
+  }
+
+  // ── lobby membership ──
+  sendHello(target) {
+    if (!this.a) return;
+    const m = this.me();
+    this.a.hello.send({ name: this.info.name, car: this.info.car, status: m ? m.status : 'lobby' }, target ? { target } : undefined).catch(() => {});
+  }
+  gotHello(d, peerId) {
+    if (!this.isHost || this.status === 'closed') return;
+    const name = safeName(d.name);
+    let p = this.players.find(x => x.id === peerId);
+    if (!p) {
+      if (this.players.length >= MAX_PLAYERS) { this.a.full.send({}, { target: peerId }).catch(() => {}); return; }
+      p = safePlayer({ id: peerId, name, car: d.car, status: d.status });
+      this.players.push(p);
+      this.emit('joined', p);
+    } else Object.assign(p, safePlayer({ id: peerId, name, car: d.car, status: d.status }));
+    this.broadcastLobby();
+  }
+  gotLobby(d, peerId) {
+    if (this.isHost || d.host !== peerId) return;
+    if (this.hostId && this.hostId !== peerId) return;
+    if (!Array.isArray(d.players)) return;
+    d.players = d.players.slice(0, MAX_PLAYERS).map(safePlayer);
+    if (!d.players.some(p => p.id === this.selfId)) {
+      // the host hasn't registered us yet (or dropped us): say hello again
+      if (this.status === 'connecting' || this.status === 'lobby') this.sendHello(peerId);
+      return;
+    }
+    const first = !this.hostId;
+    this.hostId = peerId; this.players = d.players; this.settings = d.settings;
+    if (this.status === 'connecting') this.status = 'lobby';
+    if (first) this.syncClock();
+    this.emit('update');
+  }
+  broadcastLobby() {
+    if (!this.isHost || !this.a) return;
+    this.a.lobby.send({ host: this.selfId, players: this.players, settings: this.settings }).catch(() => {});
+    this.emit('update');
+  }
+  peerLeft(peerId) {
+    if (this.status === 'closed' || this.status === 'error') return;
+    this.raceHandlers?.left(peerId);
+    if (!this.isHost && peerId === this.hostId) { this.error = 'The host closed the lobby.'; const r = this.raceHandlers; this.close(true); this.status = 'error'; this.emit('hostgone'); this.emit('update'); return; }
+    if (this.isHost) {
+      const p = this.players.find(x => x.id === peerId);
+      if (p) { this.players = this.players.filter(x => x !== p); this.emit('left', p); this.broadcastLobby(); }
+    }
+  }
+
+  // ── changes from this player ──
+  setInfo(info) { this.info = info; const m = this.me(); if (m) { m.name = info.name; m.car = info.car; } this.pushMe(); }
+  setStatus(s) { const m = this.me(); if (m) m.status = s; this.pushMe(); }
+  pushMe() { if (this.isHost) this.broadcastLobby(); else if (this.hostId) this.sendHello(this.hostId); this.emit('update'); }
+  setSettings(s) { if (!this.isHost) return; this.settings = { ...this.settings, ...s }; this.broadcastLobby(); }
+
+  // clock sync with the host (best of several round trips)
+  syncClock() {
+    let n = 0;
+    const tick = () => { if (!this.room || this.isHost || !this.hostId) return; this.a.ping.send({ t0: Date.now() }, { target: this.hostId }).catch(() => {}); if (++n < 8) this.timers.push(setTimeout(tick, 250)); else this.timers.push(setTimeout(() => { n = 4; tick(); }, 8000)); };
+    tick();
+  }
+
+  // ── race ──
+  startRace(cfg) { if (!this.isHost) return; this.a.start.send(cfg).catch(() => {}); this.emit('start', cfg); }
+  sendState(d) { this.a?.st.send(d).catch(() => {}); }
+  sendEvent(d) { this.a?.ev.send(d).catch(() => {}); }
+}
+
+export const net = new NetLobby();

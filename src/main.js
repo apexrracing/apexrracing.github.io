@@ -7,6 +7,7 @@ import { initInput, pollInput, endFrame, pausePressed, isTouchDevice, setupTouch
 import { initAudio, setVolumes, suspendAudio, sfx, music } from './audio.js';
 import { Race } from './race.js';
 import { Menu } from './menu.js';
+import { net } from './net.js';
 import { $, clamp, fmtTime, ordinal, fmtNum, rnd } from './utils.js';
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, powerPreference: 'high-performance' });
@@ -18,7 +19,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const P = profile();
 const app = {
-  renderer, profile: P, settings: P.settings, hudRoot: $('hudRoot'), state: 'title', race: null,
+  renderer, profile: P, settings: P.settings, hudRoot: $('hudRoot'), state: 'title', race: null, net,
   save, saveNow,
   achieve(id) {
     unlock(id, () => {
@@ -97,7 +98,9 @@ function ensurePauseButton() {
 }
 
 function quitRace(to = 'main') {
+  const wasOnline = app.race && app.race.online;
   if (app.race) { app.race.dispose(); app.race = null; }
+  if (wasOnline && net.status === 'lobby') net.setStatus('lobby');
   $('touch').classList.remove('on');
   const b = document.querySelector('.touch-pause'); if (b) b.remove();
   app.state = 'menu';
@@ -107,6 +110,13 @@ function quitRace(to = 'main') {
 
 function pause(on) {
   const r = app.race; if (!r || r.resultsShown) return;
+  if (r.online) {
+    // the world can't stop for everyone else: just open the menu and lift our hands off
+    if (on === undefined) on = !r.inputBlocked;
+    r.inputBlocked = on;
+    if (on) menu.pauseOverlay(); else menu.closeOverlay();
+    return;
+  }
   if (on === undefined) on = !r.paused;
   r.setPaused(on);
   if (on) { music.setIntensity(0); menu.pauseOverlay(); }
@@ -117,6 +127,7 @@ function pause(on) {
 const BASE = [2500, 1800, 1400, 1100, 900, 750, 600, 500, 420, 360, 300, 260];
 function onRaceEnd(res) {
   const cfg = app.lastCfg;
+  if (res.online && net.status === 'lobby') net.setStatus('lobby');
   const me = res.rows.find(r => r.player === 0);
   const out = { res, cfg, credits: 0, xp: 0, lines: [] };
   const diffR = DIFFICULTY[cfg.diff ?? 1].reward;
@@ -206,7 +217,8 @@ function loop(t) {
 }
 
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); if (app.race) app.race.resize(); menu.resize(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden && app.state === 'race' && app.race && !app.race.paused) pause(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && app.state === 'race' && app.race && !app.race.paused && !app.race.online) pause(true); });
+addEventListener('beforeunload', () => net.close(true));
 
 initInput();
 app.applySettings();

@@ -10,6 +10,7 @@ import { tryCode, calibAvailable } from './calib.js';
 import { initAudio, sfx, music } from './audio.js';
 import { keyPressed, anyPadPressed, KEY_HELP, isTouchDevice } from './input.js';
 import { $, clamp, fmtTime, ordinal, fmtNum, rnd } from './utils.js';
+import { net, newCode, cleanCode, MAX_PLAYERS, CODE_LEN } from './net.js';
 
 const T = THREE;
 const PAL = ['#f2f2f2', '#b9bdc6', '#3a3d46', '#111111', '#d8262f', '#ff6b3d', '#f08c2b', '#ffd23f', '#c9d93a', '#3fb36b', '#17a2b8', '#2fa8ff', '#2f4fd8', '#7a2bd8', '#ff5fa2', '#8a5a32'];
@@ -67,7 +68,10 @@ export class Menu {
       if (d) { e.preventDefault(); st.scrollLeft += d * (e.deltaMode === 1 ? 40 : 1); }
     }, { passive: false });
     this.ui.addEventListener('pointerdown', e => { if (e.target.closest('[data-drag]')) { e.preventDefault(); this.pickerDrag(e); } });
-    this.ui.addEventListener('change', e => { if (e.target.classList.contains('cp-hex')) this.pickerApply(true); });
+    this.ui.addEventListener('change', e => { if (e.target.classList.contains('cp-hex')) this.pickerApply(true); if (e.target.id === 'onick') this.nickChanged(); });
+    this.ui.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'ocode') { e.preventDefault(); e.stopPropagation(); this.joinLobby(); } });
+    net.on((k, d) => this.onNet(k, d));
+    this.pendingJoin = cleanCode(new URLSearchParams(location.search).get('join'));
     this.ui.addEventListener('pointerover', e => { if (e.target.closest && e.target.closest('.mm-item,.btn,.tc,.g-car,.cup')) { if (this._hov !== e.target) { this._hov = e.target; sfx.hover(); } } });
   }
 
@@ -139,7 +143,7 @@ export class Menu {
     if (enter) {
       if (this.screen === 'title') this.startFromTitle();
       else if (this.screen === 'main') { const items = this.ui.querySelectorAll('.mm-item'); items[this.sel] && items[this.sel].click(); }
-      else { const p = this.ui.querySelector('[data-primary]'); if (p && !p.disabled) p.click(); }
+      else if (!(document.activeElement && document.activeElement.tagName === 'INPUT')) { const p = this.ui.querySelector('[data-primary]'); if (p && !p.disabled) p.click(); }
     }
     if (this.screen === 'quick') {
       const mv = (keyPressed('ArrowRight') || anyPadPressed(15) ? 1 : 0) - (keyPressed('ArrowLeft') || anyPadPressed(14) ? 1 : 0);
@@ -218,7 +222,7 @@ export class Menu {
     if (name !== 'title' && !this.menuMusic) { music.play({ menu: true, bpm: 100, root: 45, scale: 'dorian', prog: 1, seed: 3 }); this.menuMusic = true; }
     const carForView = name === 'garage' ? (params.view || (params.slot === 2 ? P.car2 : P.car)) : P.car;
     this.showCar(carForView, paintOf(carForView));
-    this.offsetT = { main: .18, garage: 0, title: 0, career: .0, cup: 0, quick: .25 }[name] ?? 0;
+    this.offsetT = { main: .18, garage: 0, title: 0, career: .0, cup: 0, quick: .25, online: .25 }[name] ?? 0;
     const html = this['scr_' + name](params);
     const cur = this.ui.firstElementChild;
     if (same && cur) {
@@ -231,7 +235,11 @@ export class Menu {
     if (name === 'main') { const items = this.ui.querySelectorAll('.mm-item'); this.sel = clamp(this.sel, 0, items.length - 1); items[this.sel]?.classList.add('sel'); }
   }
   hide() { this.ui.innerHTML = ''; this.screen = null; this.menuMusic = false; this.overlay = false; }
-  startFromTitle() { initAudio(); this.app.applySettings(); sfx.click(); this.show('main'); }
+  startFromTitle() {
+    initAudio(); this.app.applySettings(); sfx.click();
+    if (this.pendingJoin) { const code = this.pendingJoin; this.pendingJoin = ''; history.replaceState(null, '', location.pathname); this.show('main'); this.show('online', { code }); }
+    else this.show('main');
+  }
 
   scr_title() {
     return `<div class="screen title" data-act="title"><div class="logo">APEX<span>ARCADE RACING</span><em>ULTIMATE</em></div>
@@ -247,6 +255,7 @@ export class Menu {
       ['⏱️', 'TIME TRIAL', 'Hot laps against your own ghost', 'go:quick:trial'],
       ['🌀', 'DRIFT ATTACK', 'Chain drifts for a high score', 'go:quick:drift'],
       ['🎮', 'SPLIT SCREEN', 'Two players, one screen', 'go:quick:split'],
+      ['🌐', 'ONLINE', `Private lobbies · up to ${MAX_PLAYERS} players`, 'go:online'],
       ['🔧', 'GARAGE', 'Buy cars, upgrades and paint', 'go:garage'],
       ['📊', 'RECORDS', 'Best laps, achievements and stats', 'go:records'],
       ['⚙️', 'SETTINGS', 'Audio, graphics and controls', 'go:settings'],
@@ -308,6 +317,140 @@ export class Menu {
         <div class="panel glass trackpanel"><h2>TRACK</h2>${preview}<div class="tstrip"><button class="tarr" data-act="tscroll:-1" aria-label="Previous tracks">‹</button><div class="tracks">${TRACKS.map((t, i) => { const op = trackOpen(t); return `<button class="tc ${i === q.track ? 'on' : ''} ${op ? '' : 'locked'}" data-act="track:${i}"><canvas data-i="${i}" width="200" height="120"></canvas>${op ? '' : '<span class="lockv">🔒</span>'}<b>${t.n}</b></button>`; }).join('')}</div><button class="tarr" data-act="tscroll:1" aria-label="More tracks">›</button></div></div>
         <div class="panel glass">${opts}<h2 style="margin-top:14px">CAR</h2>${carCard(1)}${kind === 'split' ? carCard(2) + `<div class="keys">${KEY_HELP.p1}<br>${KEY_HELP.p2}<br>${KEY_HELP.pad}</div>` : ''}
           <div class="startbar">${trackOpen(tr) ? `<button class="btn big" data-act="start:${kind}" data-primary>START</button>` : `<button class="btn big" disabled>🔒 LOCKED</button>`}</div></div>
+      </div></div>`;
+  }
+
+  // ── 06 · online: private lobbies ──
+  nick() {
+    const P = this.P;
+    if (!P.nick) { P.nick = (P.name && P.name !== 'YOU' ? P.name : 'Driver' + (10 + Math.floor(rnd() * 90))).slice(0, 16); save(); }
+    return P.nick;
+  }
+  netInfo() { const c = this.playerCfg(1); return { name: this.nick(), car: { carId: c.carId, color: c.color, stripe: c.stripe, upgrades: c.upgrades } }; }
+  nickChanged() {
+    const i = this.ui.querySelector('#onick'); if (!i) return;
+    const v = i.value.replace(/[<>&"']/g, '').trim().slice(0, 16);
+    if (v) { this.P.nick = v; save(); }
+    i.value = this.P.nick;
+    if (net.status === 'lobby') net.setInfo(this.netInfo());
+  }
+  createLobby() {
+    this.nickChanged();
+    const q = this.P.quick, open = TRACKS.map((t, i) => i).filter(i => trackOpen(TRACKS[i]));
+    const track = open.includes(q.track) ? q.track : open[0] ?? 0;
+    net.open(newCode(), true, this.netInfo(), { track, laps: clamp(q.laps, 1, 10), bots: 0, diff: q.diff ?? 1, weather: 'auto', wear: false });
+    this.show('online');
+  }
+  joinLobby() {
+    this.nickChanged();
+    const inp = this.ui.querySelector('#ocode'), code = cleanCode(inp ? inp.value : this.params.code);
+    if (code.length !== CODE_LEN) { sfx.deny(); this.oMsg = `Enter the ${CODE_LEN}-character code from the host.`; this.show('online', { code }); return; }
+    this.oMsg = '';
+    net.open(code, false, this.netInfo());
+    this.show('online', { code });
+  }
+  netTrack(d) {
+    const open = TRACKS.map((t, i) => i).filter(i => trackOpen(TRACKS[i])); if (!open.length) return;
+    const k = open.indexOf(net.settings.track), n = open[((k < 0 ? 0 : k) + d + open.length) % open.length];
+    const sp = THEMES[TRACKS[n].theme].space, wx = net.settings.weather;
+    net.setSettings({ track: n, weather: sp && (wx === 'rain' || wx === 'snow') ? 'auto' : wx });
+  }
+  copyText(t, msg) {
+    const ok = () => this.app.globalToast('📋', msg.toUpperCase(), t);
+    if (navigator.clipboard && isSecureContext) navigator.clipboard.writeText(t).then(ok, () => prompt('Copy this:', t)); else prompt('Copy this:', t);
+  }
+  startOnline() {
+    if (!net.isHost || net.status !== 'lobby') return;
+    if (net.players.some(p => p.status === 'race')) { sfx.deny(); return; }
+    const S = net.settings;
+    if (!trackOpen(TRACKS[S.track])) { sfx.deny(); return; }
+    // humans in a random grid order, then the bots
+    const humans = net.players.map(p => ({ id: p.id, name: p.name, ...p.car })).sort(() => rnd() - .5);
+    const pool = CARS.filter(c => !humans.some(h => h.carId === c.id)).sort(() => rnd() - .5);
+    const names = [...BOT_NAMES].filter(n => !humans.some(h => h.name === n)).sort(() => rnd() - .5);
+    const lvl = Math.min(3, S.diff);
+    const bots = Array.from({ length: Math.min(S.bots, 12 - humans.length) }, (_, k) => ({ id: 'bot' + k, bot: true, name: names[k % names.length], carId: (pool[k % pool.length] || CARS[k % CARS.length]).id, color: BOT_COLORS[k % BOT_COLORS.length], stripe: ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][k % 4], upgrades: { engine: lvl, tires: lvl, nitro: lvl, armor: lvl } }));
+    const raceId = newCode();
+    net.startRace({ online: true, raceId, mode: 'race', track: S.track, laps: S.laps, bots: bots.length, diff: S.diff, weather: S.weather, wear: !!S.wear, netCars: [...humans, ...bots], goAt: Date.now() + 9000 });
+  }
+  onNet(kind, d) {
+    if (kind === 'start') {
+      const cfg = { ...d, players: [this.playerCfg(1)] };
+      cfg.players[0].name = this.nick();
+      this.closeOverlay();
+      net.setStatus('race');
+      this.app.startRace(cfg);
+      return;
+    }
+    if (kind === 'joined') { sfx.overtake(); if (this.app.state !== 'race') this.app.globalToast('🌐', 'PLAYER JOINED', d.name); }
+    if (kind === 'left') { if (this.app.state !== 'race') this.app.globalToast('🌐', 'PLAYER LEFT', d.name); }
+    if (kind === 'hostgone') {
+      if (this.app.state === 'race') { const r = this.app.race; if (r && r.views[0]) r.views[0].hud.toast('HOST LEFT · LOBBY CLOSED', 'bad'); }
+      else this.app.globalToast('🌐', 'LOBBY CLOSED', 'The host left the lobby');
+    }
+    if (this.screen === 'online' && !this.overlay && this.app.state !== 'race') this.show('online', this.params);
+  }
+
+  scr_online(p) {
+    const P = this.P, st = net.status;
+    const myCar = (() => { const d = CARS.find(c => c.id === P.car), pt = paintOf(P.car); return `<div class="carcard"><img src="${this.thumb(P.car, pt.c, pt.s)}"><div style="flex:1"><small>YOUR CAR</small><b>${d.n}</b></div><button class="btn ghost sm" data-act="garage:1">CHANGE</button></div>`; })();
+    // keep the lobby in step with a car picked in the garage
+    if (st === 'lobby') { const info = this.netInfo(); if (JSON.stringify(info) !== JSON.stringify(net.info)) setTimeout(() => net.setInfo(info), 0); }
+    const nickRow = `<div class="row"><span>Your name</span><input id="onick" class="oinput" maxlength="16" spellcheck="false" autocomplete="off" value="${this.nick()}"></div>`;
+    if (st !== 'lobby' && st !== 'connecting') {
+      const err = st === 'error' ? net.error : this.oMsg || '';
+      return `<div class="screen online">${this.topbar('ONLINE <span class="thin">06</span>')}
+        <div class="cols">
+          <div class="panel glass"><h2>PRIVATE LOBBY</h2>
+            <div class="desc">Create a lobby and share its ${CODE_LEN}-character code with your friends. Up to ${MAX_PLAYERS} players race together, plus optional AI rivals. Players connect directly to each other — no account needed.</div>
+            ${nickRow}${myCar}
+            <div class="startbar"><button class="btn big" data-act="ocreate" data-primary>CREATE LOBBY</button></div></div>
+          <div class="panel glass"><h2>JOIN A LOBBY</h2>
+            <div class="desc">Type the code the host gave you.</div>
+            <input id="ocode" class="oinput ocode" maxlength="${CODE_LEN}" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABC234" value="${cleanCode(p.code)}">
+            ${err ? `<div class="omsg">${err}</div>` : ''}
+            <div class="startbar"><button class="btn big" data-act="ojoin">JOIN</button></div></div>
+        </div></div>`;
+    }
+    if (st === 'connecting') {
+      return `<div class="screen online">${this.topbar('ONLINE <span class="thin">06</span>')}
+        <div class="cols"><div class="panel glass"><h2>JOINING ${net.code}</h2><div class="desc">Looking for the lobby and connecting to the host… This can take up to 20 seconds.</div>
+          <div class="ospin"></div><div class="startbar"><button class="btn ghost" data-act="ocancel">CANCEL</button></div></div></div></div>`;
+    }
+    // in a lobby
+    const S = net.settings || {}, host = net.isHost, tr = TRACKS[S.track] || TRACKS[0];
+    const racing = net.players.filter(x => x.status === 'race').length;
+    const players = net.players.map(pl => {
+      const d = CARS.find(c => c.id === pl.car?.carId) || CARS[0];
+      const tags = (pl.id === net.hostId ? '<em class="otag">HOST</em>' : '') + (pl.id === net.selfId ? '<em class="otag me">YOU</em>' : '') + (pl.status === 'race' ? '<em class="otag race">RACING</em>' : '');
+      return `<div class="${pl.id === net.selfId ? 'me' : ''}"><u style="background:${pl.car?.color || '#888'}"></u><span>${pl.name}${tags}</span><small>${d.n}</small></div>`;
+    }).join('') + Array.from({ length: MAX_PLAYERS - net.players.length }, () => `<div class="empty"><u></u><span>Open slot</span><small></small></div>`).join('');
+    const seg = (key, opts, cur) => `<div class="seg">${opts.map(([v, n]) => `<button class="${cur === v ? 'on' : ''}" ${host ? `data-act="oset:${key}:${v}"` : 'disabled'}>${n}</button>`).join('')}</div>`;
+    const step = (label, key, v) => `<div class="row"><span>${label}</span>${host ? `<button class="stp" data-act="ostep:${key}:-1">−</button>` : ''}<b class="v">${v}</b>${host ? `<button class="stp" data-act="ostep:${key}:1">+</button>` : ''}</div>`;
+    const space = THEMES[tr.theme].space;
+    const wx = WEATHERS.filter(([v]) => !(space && (v === 'rain' || v === 'snow'))).map(([v, n]) => [v, n.toUpperCase()]);
+    this.after = () => { const big = this.ui.querySelector('.tp-map'); if (big) this.drawTrack(big, S.track, 'big'); };
+    const start = host
+      ? `<button class="btn big" data-act="ostart" data-primary ${racing ? 'disabled' : ''}>${racing ? `WAITING FOR ${racing} RACING…` : 'START RACE'}</button>`
+      : `<div class="desc owait">${racing ? 'A race is in progress — you will join the next one.' : 'Waiting for the host to start the race…'}</div>`;
+    return `<div class="screen online">${this.topbar('ONLINE <span class="thin">06</span>')}
+      <div class="cols">
+        <div class="panel glass trackpanel"><h2>TRACK</h2>
+          <div class="tp"><div class="tp-mapbox"><canvas class="tp-map" width="720" height="400"></canvas></div>
+            <div class="tp-info"><div class="tp-name"><small>${space ? 'SPACE' : tr.theme.toUpperCase()}</small><b>${tr.n}</b></div><div class="tp-desc">${tr.d}</div></div></div>
+          ${host ? `<div class="startbar" style="justify-content:space-between"><button class="btn ghost" data-act="otrack:-1">‹ PREV TRACK</button><button class="btn ghost" data-act="otrack:1">NEXT TRACK ›</button></div>` : ''}
+          ${step('Laps', 'laps', S.laps)}${step('AI rivals', 'bots', S.bots)}
+          <h2 style="margin-top:10px">AI DIFFICULTY</h2>${seg('diff', DIFFICULTY.map((d, i) => [i, d.n.toUpperCase()]), S.diff)}
+          <h2 style="margin-top:10px">WEATHER</h2>${seg('weather', wx, S.weather)}
+          <div class="row"><span>Fuel & tyres</span><button class="toggle ${S.wear ? 'on' : ''}" ${host ? 'data-act="otog:wear"' : 'disabled'}></button><small>Wear + pit stops</small></div>
+          ${host ? '' : '<div class="desc">Only the host can change the race settings.</div>'}
+        </div>
+        <div class="panel glass"><h2>LOBBY CODE</h2>
+          <div class="ocodebig">${net.code.split('').map(ch => `<i>${ch}</i>`).join('')}</div>
+          <div class="startbar" style="justify-content:center;margin-top:6px"><button class="btn ghost sm" data-act="ocopy">COPY CODE</button><button class="btn ghost sm" data-act="olink">COPY INVITE LINK</button></div>
+          <h2 style="margin-top:12px">PLAYERS ${net.players.length} / ${MAX_PLAYERS}</h2><div class="oplayers">${players}</div>
+          ${nickRow}${myCar}
+          <div class="startbar"><button class="btn ghost" data-act="oleave">LEAVE</button>${start}</div></div>
       </div></div>`;
   }
 
@@ -519,9 +662,12 @@ export class Menu {
     const r = this.app.race;
     const t = TRACKS[r.cfg.track];
     const extra = r.mode === 'trial' ? '<button class="btn ghost" data-act="endsession">END SESSION</button>' : '';
+    const btns = r.online
+      ? `<button class="btn" data-act="resume" data-back>RESUME</button><button class="btn ghost" data-act="psettings">SETTINGS</button><button class="btn ghost" data-act="oquit">LEAVE RACE</button>`
+      : `<button class="btn" data-act="resume" data-back>RESUME</button><button class="btn ghost" data-act="restart">RESTART</button><button class="btn ghost" data-act="psettings">SETTINGS</button>${extra}<button class="btn ghost" data-act="quit">QUIT</button>`;
     this.overlayHtml(`<div class="modal glass">${settings ? `<h1>SETTINGS</h1>${this.settingsBody()}<div class="btns"><button class="btn" data-act="pausemenu" data-back>BACK</button></div>` :
-      `<h1>PAUSED</h1><div>${t.n} · ${{ race: 'Race', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[r.mode]}</div>
-      <div class="btns"><button class="btn" data-act="resume" data-back>RESUME</button><button class="btn ghost" data-act="restart">RESTART</button><button class="btn ghost" data-act="psettings">SETTINGS</button>${extra}<button class="btn ghost" data-act="quit">QUIT</button></div>
+      `<h1>${r.online ? 'MENU' : 'PAUSED'}</h1><div>${t.n} · ${r.online ? 'Online race · the race keeps running' : { race: 'Race', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[r.mode]}</div>
+      <div class="btns">${btns}</div>
       <div class="keys">${r.split ? KEY_HELP.p1 + '<br>' + KEY_HELP.p2 : KEY_HELP.solo}<br>${KEY_HELP.pad}</div>`}</div>`);
   }
   results(out) {
@@ -534,7 +680,7 @@ export class Menu {
     else if (res.mode === 'drift') title = fmtNum(res.drift[0] || 0) + ' PTS';
     else if (res.split) { const w = res.rows.find(r => r.player >= 0); title = (w.player === 0 ? 'PLAYER 1' : 'PLAYER 2') + ' WINS'; }
     else if (me) title = me.pos === 1 ? '🏆 VICTORY!' : ordinal(me.pos) + ' PLACE';
-    const sub = `${TRACKS[res.track].n} · ${{ race: 'Race', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[res.mode]}${res.newRecord ? ' · <b style="color:var(--y)">NEW RECORD</b>' : ''}`;
+    const sub = `${TRACKS[res.track].n} · ${res.online ? 'Online · ' : ''}${{ race: 'Race', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[res.mode]}${res.newRecord ? ' · <b style="color:var(--y)">NEW RECORD</b>' : ''}`;
     const rows = res.mode === 'trial' || res.mode === 'drift' || res.mode === 'tutorial' ? '' : `<div class="rtab"><div class="hd"><b>POS</b><u style="border:0"></u><span>DRIVER</span><span>TIME</span><span>BEST LAP</span></div>${res.rows.map(r => `<div class="${r.player >= 0 ? 'me' : ''}"><b>${r.pos}</b><u style="background:${r.color}"></u><span>${r.name} <small>${CARS.find(c => c.id === r.car).n}</small></span><span>${r.eliminated ? 'OUT' : r.time == null ? '—' : r.pos === 1 ? fmtTime(r.time) : '+' + (r.gap ?? 0).toFixed(2) + 's'}</span><span>${fmtTime(r.best)}</span></div>`).join('')}</div>`;
     const trial = res.mode === 'trial' && me ? `<div class="rewards"><div><small>BEST LAP</small><b>${fmtTime(me.best)}</b></div><div><small>RECORD</small><b>${fmtTime(P.best[res.trackKey])}</b></div></div>` : '';
     const rew = !res.split ? `<div class="rewards"><div><small>CREDITS</small><b>+₵${fmtNum(out.credits)}</b></div><div><small>XP</small><b>+${out.xp}</b></div><div><small>BANK</small><b>₵${fmtNum(P.credits)}</b></div></div><div class="desc" style="text-align:center">${out.lines.join(' · ')}</div>` : '';
@@ -544,7 +690,9 @@ export class Menu {
       cup = `<h2 style="margin-top:14px;text-align:center">${c.n.toUpperCase()} FINAL STANDINGS</h2><div class="podium">${[1, 0, 2].map(i => table[i] ? `<div style="height:${[110, 80, 60][i]}px;background:${['#ffd23f', '#c9ced6', '#d08a4a'][i]};color:#111">${['🥇', '🥈', '🥉'][i]}<br>${table[i][0]}<br><small>${table[i][1]} pts</small></div>` : '').join('')}</div>
         <div class="desc" style="text-align:center">${myPos <= 3 ? `You finished ${ordinal(myPos)}! Prize ₵${fmtNum(prize)}${myPos === 1 ? ' · Next cup unlocked!' : ''}` : `You finished ${ordinal(myPos)}. Top 3 is needed to unlock the next cup.`}</div>`;
     }
-    const btns = res.mode === 'tutorial' ? `<button class="btn ghost" data-act="again">REPLAY TUTORIAL</button><button class="btn" data-act="go:quick:quick" data-primary>FIRST RACE →</button><button class="btn ghost" data-act="quitmain">MAIN MENU</button>` : cfg.cup
+    const btns = res.online
+      ? (net.status === 'lobby' ? `<button class="btn big" data-act="olobby" data-primary>BACK TO LOBBY</button><button class="btn ghost" data-act="oleave">LEAVE LOBBY</button>` : `<div class="desc">${net.error || 'The lobby has closed.'}</div><button class="btn" data-act="quitmain" data-primary>MAIN MENU</button>`)
+      : res.mode === 'tutorial' ? `<button class="btn ghost" data-act="again">REPLAY TUTORIAL</button><button class="btn" data-act="go:quick:quick" data-primary>FIRST RACE →</button><button class="btn ghost" data-act="quitmain">MAIN MENU</button>` : cfg.cup
       ? `<button class="btn big" data-act="${out.cupDone ? 'go:career' : 'cupnext:' + cfg.cup}" data-primary>CONTINUE</button>`
       : `<button class="btn" data-act="again" data-primary>RACE AGAIN</button><button class="btn ghost" data-act="go:quick:${res.split ? 'split' : res.mode === 'trial' ? 'trial' : res.mode === 'drift' ? 'drift' : 'quick'}">CHANGE SETUP</button><button class="btn ghost" data-act="quitmain">MAIN MENU</button>`;
     this.overlayHtml(`<div class="modal glass res"><h1>${title}</h1><div class="sub">${sub}</div>${trial}${rows}${rew}${cup}<div class="btns">${btns}</div></div>`);
@@ -570,7 +718,7 @@ export class Menu {
     if (a !== 'deny' && a !== 'gear') sfx.click();
     switch (a) {
       case 'title': this.startFromTitle(); break;
-      case 'back': sfx.back(); this.show(el.dataset.back || 'main', this.params.retParams || {}); break;
+      case 'back': sfx.back(); if (this.screen === 'online' && net.status !== 'closed' && net.status !== 'idle') net.close(true); this.show(el.dataset.back || 'main', this.params.retParams || {}); break;
       case 'go':
         if (app.state === 'race') { this.closeOverlay(); app.quitRace(null); }
         if (b === 'quick') this.show('quick', { kind: c }); else this.show(b);
@@ -630,6 +778,20 @@ export class Menu {
       case 'again': this.closeOverlay(); app.startRace(app.lastCfg); break;
       case 'quit': this.closeOverlay(); app.quitRace(app.lastCfg.cup ? 'career' : 'main'); break;
       case 'quitmain': this.closeOverlay(); app.quitRace('main'); break;
+      // online lobby
+      case 'ocreate': this.createLobby(); break;
+      case 'ojoin': this.joinLobby(); break;
+      case 'oleave': this.closeOverlay(); if (app.state === 'race') app.quitRace(null); net.close(true); this.show('online'); break;
+      case 'ocancel': net.close(true); this.show('online'); break;
+      case 'ostart': this.startOnline(); break;
+      case 'ocopy': this.copyText(net.code, 'Code copied'); break;
+      case 'olink': this.copyText(location.origin + location.pathname + '?join=' + net.code, 'Invite link copied'); break;
+      case 'otrack': this.netTrack(+b); break;
+      case 'oset': net.setSettings({ [b]: b === 'diff' ? +c : c }); break;
+      case 'ostep': { const S = net.settings; if (b === 'laps') net.setSettings({ laps: clamp(S.laps + +c, 1, 10) }); if (b === 'bots') net.setSettings({ bots: clamp(S.bots + +c, 0, 12 - net.players.length) }); break; }
+      case 'otog': net.setSettings({ [b]: !net.settings[b] }); break;
+      case 'olobby': this.closeOverlay(); app.quitRace(null); this.show('online'); break;
+      case 'oquit': this.closeOverlay(); app.quitRace(null); this.show('online'); break;
       case 'endsession': this.closeOverlay(); app.race.paused = false; app.race.resultsShown = true; app.onRaceEnd(app.race.results()); break;
     }
   }

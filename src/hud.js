@@ -154,7 +154,7 @@ export class HUD {
       const lead = r.order[0];
       const rows = r.order.map((o, k) => {
         let gap = '';
-        if (k > 0 && lead) { const d = (lead.prog - o.prog) / Math.max(20, lead.sp || 20); gap = o.lap < lead.lap - 1 ? `+${lead.lap - o.lap}L` : '+' + d.toFixed(1); }
+        if (k > 0 && lead && !lead.finished) { const d = (lead.prog - o.prog) / Math.max(20, lead.sp || 20); gap = o.lap < lead.lap - 1 ? `+${lead.lap - o.lap}L` : '+' + d.toFixed(1); }
         return `<div class="${o === c ? 'me' : ''}${o.eliminated ? ' out' : ''}${o.dead > 0 ? ' dead' : ''}"><i>${k + 1}</i><u style="background:${o.color}"></u><em>${o.name}</em><s>${o.finished ? '🏁' : gap}</s></div>`;
       }).join('');
       this.set('board', e.board, rows);

@@ -439,3 +439,25 @@ input[type=range] { accent-color: var(--acc); width: 100%; }
   .h-board { display: none !important; }
   .h-coach { padding: 9px 14px; } .h-coach b { font-size: 22px; } .h-coach p { font-size: 14px; }
 }
+
+/* ── 06 online lobby ── */
+.oinput { flex: 1; min-width: 0; border: 1px solid var(--ln2); border-radius: var(--rad); background: rgba(255, 255, 255, .7); padding: 9px 12px; font: 600 16px var(--disp); letter-spacing: .5px; color: var(--ink); outline: none; }
+.oinput:focus { border-color: var(--acc); }
+.ocode { display: block; width: 100%; margin: 10px 0 4px; text-align: center; font: 800 44px/1 var(--disp); letter-spacing: 14px; text-transform: uppercase; padding: 14px 8px 14px 22px; }
+.omsg { color: #c2261d; font-size: 14px; margin-top: 8px; }
+.ospin { width: 42px; height: 42px; margin: 22px auto; border-radius: 50%; border: 4px solid var(--ln2); border-top-color: var(--acc); animation: ospin .8s linear infinite; }
+@keyframes ospin { to { transform: rotate(360deg); } }
+.ocodebig { display: flex; justify-content: center; gap: 8px; margin: 6px 0 4px; }
+.ocodebig i { font: 800 48px/1 var(--disp); font-style: normal; width: 46px; padding: 10px 0; text-align: center; background: var(--ink); color: #fff; border-radius: var(--rad); }
+.oplayers { display: flex; flex-direction: column; border-top: 1px solid var(--ln); margin-bottom: 8px; }
+.oplayers > div { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--ln); font: 700 18px/1.1 var(--disp); }
+.oplayers > div.me { background: rgba(255, 79, 26, .08); }
+.oplayers > div.empty { color: var(--ink3); font-weight: 600; }
+.oplayers u { width: 14px; height: 14px; border-radius: 3px; flex: none; background: var(--ln); }
+.oplayers span { flex: 1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.oplayers small { color: var(--ink2); font: 600 14px var(--disp); }
+.otag { font: 700 11px/1 var(--disp); font-style: normal; letter-spacing: 1px; padding: 3px 6px; border-radius: 3px; background: var(--ink); color: #fff; }
+.otag.me { background: var(--acc); } .otag.race { background: #2f8f4f; }
+.owait { flex: 1; text-align: right; align-self: center; }
+.online .seg button[disabled], .online .toggle[disabled] { cursor: default; }
+@media (max-width: 760px) { .ocodebig i { font-size: 34px; width: 34px; } .ocode { font-size: 34px; letter-spacing: 8px; } }
