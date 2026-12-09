@@ -338,7 +338,7 @@ export class Menu {
     this.nickChanged();
     const q = this.P.quick, open = TRACKS.map((t, i) => i).filter(i => trackOpen(TRACKS[i]));
     const track = open.includes(q.track) ? q.track : open[0] ?? 0;
-    net.open(newCode(), true, this.netInfo(), { track, laps: clamp(q.laps, 1, 10), bots: 0, diff: q.diff ?? 1, weather: 'auto', wear: false });
+    net.open(newCode(), true, this.netInfo(), { track, laps: clamp(q.laps, 1, 10), bots: 0, diff: q.diff ?? 1, weather: 'auto', wear: false, mode: 'race' });
     this.show('online');
   }
   joinLobby() {
@@ -370,8 +370,9 @@ export class Menu {
     const names = [...BOT_NAMES].filter(n => !humans.some(h => h.name === n)).sort(() => rnd() - .5);
     const lvl = Math.min(3, S.diff);
     const bots = Array.from({ length: Math.min(S.bots, 12 - humans.length) }, (_, k) => ({ id: 'bot' + k, bot: true, name: names[k % names.length], carId: (pool[k % pool.length] || CARS[k % CARS.length]).id, color: BOT_COLORS[k % BOT_COLORS.length], stripe: ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][k % 4], upgrades: { engine: lvl, tires: lvl, nitro: lvl, armor: lvl } }));
-    const raceId = newCode();
-    net.startRace({ online: true, raceId, mode: 'race', track: S.track, laps: S.laps, bots: bots.length, diff: S.diff, weather: S.weather, wear: !!S.wear, netCars: [...humans, ...bots], goAt: Date.now() + 9000 });
+    const raceId = newCode(), mode = ['race', 'items', 'elim'].includes(S.mode) ? S.mode : 'race';
+    if (mode === 'elim' && humans.length + bots.length < 2) { sfx.deny(); this.app.globalToast('🌐', 'ELIMINATION', 'Needs at least 2 cars — add AI rivals or wait for a friend'); return; }
+    net.startRace({ online: true, raceId, mode, track: S.track, laps: S.laps, bots: bots.length, diff: S.diff, weather: S.weather, wear: !!S.wear && mode !== 'elim', netCars: [...humans, ...bots], goAt: Date.now() + 9000 });
   }
   onNet(kind, d) {
     if (kind === 'start') {
@@ -450,10 +451,11 @@ export class Menu {
           <div class="tp"><div class="tp-mapbox"><canvas class="tp-map" width="720" height="400"></canvas></div>
             <div class="tp-info"><div class="tp-name"><small>${space ? 'SPACE' : tr.theme.toUpperCase()}</small><b>${tr.n}</b></div><div class="tp-desc">${tr.d}</div></div></div>
           ${host ? `<div class="startbar" style="justify-content:space-between"><button class="btn ghost" data-act="otrack:-1">‹ PREV TRACK</button><button class="btn ghost" data-act="otrack:1">NEXT TRACK ›</button></div>` : ''}
-          ${step('Laps', 'laps', S.laps)}${step('AI rivals', 'bots', S.bots)}
+          <h2 style="margin-top:10px">MODE</h2>${seg('mode', [['race', 'RACE'], ['items', 'POWER-UPS'], ['elim', 'ELIMINATION']], S.mode || 'race')}
+          ${S.mode === 'elim' ? '' : step('Laps', 'laps', S.laps)}${step('AI rivals', 'bots', S.bots)}
           <h2 style="margin-top:10px">AI DIFFICULTY</h2>${seg('diff', DIFFICULTY.map((d, i) => [i, d.n.toUpperCase()]), S.diff)}
           <h2 style="margin-top:10px">WEATHER</h2>${seg('weather', wx, S.weather)}
-          <div class="row"><span>Fuel & tyres</span><button class="toggle ${S.wear ? 'on' : ''}" ${host ? 'data-act="otog:wear"' : 'disabled'}></button><small>Wear + pit stops</small></div>
+          ${S.mode === 'elim' ? '' : `<div class="row"><span>Fuel & tyres</span><button class="toggle ${S.wear ? 'on' : ''}" ${host ? 'data-act="otog:wear"' : 'disabled'}></button><small>Wear + pit stops</small></div>`}
           ${host ? '' : '<div class="desc">Only the host can change the race settings.</div>'}
         </div>
         <div class="panel glass"><h2>LOBBY CODE</h2>

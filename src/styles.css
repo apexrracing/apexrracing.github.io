@@ -463,3 +463,11 @@ input[type=range] { accent-color: var(--acc); width: 100%; }
 @media (max-width: 760px) { .ocodebig i { font-size: 34px; width: 34px; } .ocode { font-size: 34px; letter-spacing: 8px; } }
 .otag.away { background: #c2261d; }
 .odiag { margin-top: 8px; font: 11px/1.4 ui-monospace, Consolas, monospace; opacity: .55; letter-spacing: .02em; user-select: text; }
+/* online spectating */
+.h-spec { position: absolute; left: 50%; bottom: 178px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; pointer-events: auto; }
+.h-spec > div { min-width: 220px; text-align: center; padding: 6px 18px; background: rgba(10, 12, 20, .8); border-radius: 4px; }
+.h-spec small { display: block; font: 700 11px var(--disp); letter-spacing: 2px; }
+.h-spec b { font: 800 22px var(--disp); letter-spacing: 1px; }
+.h-spec button { width: 46px; height: 46px; border: 0; border-radius: 4px; background: rgba(10, 12, 20, .8); color: #fff; font: 800 30px/1 var(--disp); cursor: pointer; }
+.h-spec button:hover { background: var(--acc, #d8262f); }
+.h-spec.one button { visibility: hidden; }

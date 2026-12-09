@@ -215,7 +215,21 @@ export class Race {
       },
       event: (d, peerId) => {
         if (d.r !== this.cfg.raceId) return;
-        if (d.t === 'quit') drop(this.byNet.get(peerId), 'LEFT THE RACE');
+        if (d.t === 'quit') { drop(this.byNet.get(peerId), 'LEFT THE RACE'); return; }
+        // the host decides eliminations
+        if (d.t === 'elim') {
+          if (peerId !== net.hostId) return;
+          const c = this.byNet.get(String(d.id));
+          if (c && !c.eliminated) this.eliminate(c);
+          this.elimT = clamp(+d.next || 20, 5, 60);
+          return;
+        }
+        // power-ups: only accept events about a car the sender drives (the host drives the bots)
+        if (this.items && ['box', 'use', 'oil', 'mhit'].includes(d.t)) {
+          const c = d.t === 'box' || d.t === 'oil' || d.t === 'mhit' ? null : this.byNet.get(String(d.id));
+          if (d.t === 'use' && (!c || !c.remote || !(c.netId === peerId || (c.netId.startsWith('bot') && peerId === net.hostId)))) return;
+          this.items.onNet(d, c);
+        }
       },
       lost: peerId => {
         const c = this.byNet.get(peerId);
@@ -241,7 +255,7 @@ export class Race {
     const pack = c => [c.netId, r2(c.x), r2(c.y), r2(c.z), r3(c.h), r2(c.vx), r2(c.vy), r2(c.vz), r2(c.steer),
       (c.drifting ? 1 : 0) | (c.nitroOn ? 2 : 0) | (c.air ? 4 : 0) | (c.finished ? 8 : 0) | (c.offroad ? 16 : 0) | (c.ctl.brake > .1 ? 32 : 0),
       c.driftDir, c.driftLevel, r2(c.boostT), c.lap, c.li, r2(c.lt), r2(c.lat), r3(c.finishTime), c.best === Infinity ? -1 : r3(c.best),
-      Math.round(c.hp), r2(c.inv), r2(c.dead), r2(c.af), r2(c.al), r2(c.slip), r2(c.ctl.throttle)];
+      Math.round(c.hp), r2(c.inv), r2(c.dead), r2(c.af), r2(c.al), r2(c.slip), r2(c.ctl.throttle), r2(c.shieldT || 0)];
     const list = [pack(this.humans[0])];
     if (this.net.isHost) for (const c of this.cars) if (c.ai && !c.isHuman && !c.eliminated) list.push(pack(c));
     this.net.sendState({ r: this.cfg.raceId, c: list });
@@ -270,7 +284,7 @@ export class Race {
     c.best = s[18] < 0 ? Infinity : s[18];
     c.hp = s[19]; c.inv = s[20];
     if (s[21] > 0 && !(c.dead > 0)) this.fx.explosion(c.x, c.y, c.z, new T.Color(c.color).getHex());
-    c.dead = s[21]; c.af = s[22]; c.al = s[23]; c.slip = s[24];
+    c.dead = s[21]; c.af = s[22]; c.al = s[23]; c.slip = s[24]; c.shieldT = +s[26] || 0;
     if (f & 8 && !c.finished) {
       c.finished = true; c.finishTime = s[17];
       c.prog = 1e7 - c.finishTime;
@@ -368,7 +382,7 @@ export class Race {
     for (const v of this.views) {
       const c = v.car;
       const ctl = this.inputBlocked ? { steer: 0, throttle: 0, brake: 0, drift: 0, nitro: 0, item: 0, camera: 0, reset: 0, look: 0 } : readControls(c.player, this.split);
-      v.lookBack = !!ctl.look;
+      v.lookBack = !!ctl.look; v.ctl = ctl;
       if (ctl.camera) v.cam.mode = (v.cam.mode + 1) % 3;
       if (!this.started) { c.ctl.steer = ctl.steer; c.ctl.analog = ctl.analog; continue; }
       if (c.finished || c.eliminated) continue;
@@ -441,10 +455,14 @@ export class Race {
     if (this.mode === 'elim' && this.started && !this.over) {
       this.elimT -= dt;
       if (this.elimT <= 0) {
-        const alive = this.order.filter(c => !c.eliminated);
-        const last = alive[alive.length - 1];
-        if (last && alive.length > 1) this.eliminate(last);
-        this.elimT = alive.length > 3 ? 30 : 20;
+        if (this.online && !this.net.isHost) this.elimT = 0; // wait for the host's call
+        else {
+          const alive = this.order.filter(c => !c.eliminated);
+          const last = alive[alive.length - 1];
+          if (last && alive.length > 1) this.eliminate(last);
+          this.elimT = alive.length > 3 ? 30 : 20;
+          if (this.online && last) this.net.sendEvent({ t: 'elim', r: this.cfg.raceId, id: last.netId, next: this.elimT });
+        }
       }
     }
 
@@ -460,15 +478,16 @@ export class Race {
       const c = v.car;
       const s = { look: v.lookBack, shakeScale: this.app.settings.shake };
       if (!this.started && this.cd > 3.1) { const k = clamp((5.4 - this.cd) / 2.3, 0, 1); s.orbit = Math.PI * .9 - k * Math.PI * 1.05 + c.h; s.orbitR = 14 - k * 5; s.orbitH = 3 - k * 2; }
-      if ((c.finished || c.eliminated) && this.mode !== 'trial') { v.orbitA = (v.orbitA ?? c.h + Math.PI) + dt * .35; s.orbit = v.orbitA; s.orbitR = 12; s.orbitH = 1.5; }
-      v.cam.update(dt, c, s);
+      const watch = this.spectate(v);
+      if ((c.finished || c.eliminated) && this.mode !== 'trial' && !watch) { v.orbitA = (v.orbitA ?? c.h + Math.PI) + dt * .35; s.orbit = v.orbitA; s.orbitR = 12; s.orbitH = 1.5; }
+      v.cam.update(dt, watch || c, s);
       const boosting = c.nitroOn || c.boostT > 0;
       if (c.dead > 0 || c.eliminated) v.eng.silence();
       else v.eng.update(c.sp, c.vmax, this.started ? c.ctl.throttle : c.ctl.throttle * 1.0, c.slip * (c.air ? 0 : 1), boosting, dt, c.air || !this.started);
       v.hud.update(dt);
     }
     this.world.update(this.time + (5.4 - this.cd), dt, this.views[0].cam.cam);
-    const p0 = this.humans[0]; this.world.focus(p0.x, p0.y, p0.z);
+    const p0 = this.views[0].watch || this.humans[0]; this.world.focus(p0.x, p0.y, p0.z);
 
     // end conditions
     if (!this.over) {
@@ -476,7 +495,7 @@ export class Race {
       if (this.online && humansDone) {
         // wait for the other players (up to 45 s after we cross the line)
         const me = this.humans[0], othersDone = this.cars.every(c => !c.remote || !c.isHuman || c.finished || c.eliminated);
-        humansDone = othersDone || (me.finished && this.time - me.finishTime > 45) || me.eliminated;
+        humansDone = othersDone || (me.finished && this.time - me.finishTime > 90);
         if (!humansDone && me.finished && !this.waitNote) { this.waitNote = true; this.views[0].hud.toast('WAITING FOR THE OTHER DRIVERS…', ''); }
       }
       const oneLeft = this.mode === 'elim' && this.cars.filter(c => !c.eliminated).length <= 1;
@@ -486,6 +505,32 @@ export class Race {
       if (this.endT <= 0 && !this.resultsShown) { this.resultsShown = true; this.app.onRaceEnd(this.results()); }
     }
     music.setIntensity(this.humans.some(h => this.laps !== Infinity && h.lap === this.laps) ? 1.5 : 1);
+  }
+
+  // online: once we're out (finished or eliminated), follow a player who is still racing.
+  // ← / → (or the on-screen arrows) switch between them.
+  spectate(v) {
+    const c = v.car;
+    const cand = this.online && (c.finished || c.eliminated) ? this.cars.filter(o => o.remote && o.isHuman && !o.finished && !o.eliminated && !o.netHidden) : [];
+    if (!cand.length) { v.watch = null; if (v.specEl) v.specEl.style.display = 'none'; return null; }
+    let w = cand.includes(v.watch) ? v.watch : cand[0];
+    const st = v.ctl ? Math.sign(Math.round(v.ctl.steer || 0)) : 0;
+    let step = v.specStep || 0; v.specStep = 0;
+    if (st && st !== v.specDir) step = st;
+    v.specDir = st;
+    if (step && cand.length > 1) w = cand[(cand.indexOf(w) + step + cand.length) % cand.length];
+    if (w !== v.watch) { v.watch = w; v.cam.init = false; }
+    if (!v.specEl) {
+      const el = v.specEl = document.createElement('div'); el.className = 'h-spec';
+      el.innerHTML = '<button data-d="-1">‹</button><div><small>WATCHING</small><b></b></div><button data-d="1">›</button>';
+      el.addEventListener('pointerdown', e => { const b = e.target.closest('button'); if (b) { v.specStep = +b.dataset.d; e.preventDefault(); } });
+      v.hud.el.appendChild(el);
+    }
+    v.specEl.style.display = '';
+    v.specEl.classList.toggle('one', cand.length < 2);
+    const pos = this.order.indexOf(w) + 1, name = w.name.toUpperCase() + (pos ? '  ·  P' + pos : '');
+    const b = v.specEl.querySelector('b'); if (b.textContent !== name) b.textContent = name;
+    return w;
   }
 
   // guided first lap: one instruction at a time, each cleared by doing it

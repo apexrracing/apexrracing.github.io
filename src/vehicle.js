@@ -152,7 +152,7 @@ export class Car {
       target += -clamp(vl / Math.max(vf, 6), -1, 1) * 2.2;
     }
     if (this.spinT > 0) target = 7 * (this.spinDir || 1);
-    if (this.air) target = this.yawRate * Math.max(0, 1 - dt * 1.5) - this.steer * 1.1;
+    if (this.air) target = this.yawRate * Math.max(0, 1 - dt * 1.5) - this.steer * .6;
     this.yawRate += (target - this.yawRate) * Math.min(1, dt * (this.drifting ? 7 : 11));
     this.h += this.yawRate * dt;
 
