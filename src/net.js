@@ -20,19 +20,20 @@ export const safeName = n => String(n || 'Driver').replace(/[<>&"'`\\]/g, '').tr
 const safeColor = (c, d) => /^#[0-9a-f]{6}$/i.test(c || '') ? c : d;
 const safeUp = u => { const o = {}; for (const k of ['engine', 'tires', 'nitro', 'armor']) o[k] = Math.max(0, Math.min(3, Math.round(+(u && u[k]) || 0))); return o; };
 export const safeCar = c => ({ carId: String((c && c.carId) || '').slice(0, 24), color: safeColor(c && c.color, '#d8262f'), stripe: safeColor(c && c.stripe, '#ffffff'), upgrades: safeUp(c && c.upgrades) });
-const safePlayer = p => ({ id: String(p.id), name: safeName(p.name), car: safeCar(p.car), status: p.status === 'race' ? 'race' : 'lobby', host: !!p.host });
+const safePlayer = p => ({ id: String(p.id), name: safeName(p.name), car: safeCar(p.car), status: p.status === 'race' ? 'race' : 'lobby', host: !!p.host, away: !!p.away });
 
-// Public STUN, plus a free public TURN relay for players behind strict networks
-const TURN = [
-  { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
-];
+// A dropped WebRTC link often comes back by itself (Wi-Fi blip, a busy PC while a track
+// loads…). Trystero reconnects automatically, so only give up on a player after this long.
+const GRACE_MS = 25000;
+// Public STUN servers only (Trystero's defaults). The old free "openrelay" TURN service is
+// shut down — its hostname now resolves to a black-hole address — so it is not used.
 
 export class NetLobby {
   constructor() {
     this.room = null; this.code = ''; this.isHost = false; this.selfId = null; this.hostId = null;
     this.players = []; this.settings = null; this.status = 'idle'; this.error = '';
     this.offset = 0; this.bestRtt = Infinity; // host clock − local clock (ms)
-    this.listeners = new Set(); this.raceHandlers = null; this.timers = [];
+    this.listeners = new Set(); this.raceHandlers = null; this.timers = []; this.lost = new Map(); this.hostLostAt = 0; this.lastErr = '';
   }
 
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
@@ -45,16 +46,21 @@ export class NetLobby {
     this.close(true);
     this.code = code; this.isHost = asHost; this.status = 'connecting'; this.error = '';
     this.info = info; // { name, car: { carId, color, stripe, upgrades } }
-    const room = this.room = joinRoom({ appId: APP_ID, password: 'apex:' + code, identity: 'none', maxUsers: MAX_PLAYERS, turnConfig: TURN }, 'lobby-' + code);
+    const room = this.room = joinRoom({ appId: APP_ID, password: 'apex:' + code, identity: 'none', maxUsers: MAX_PLAYERS }, 'lobby-' + code);
     const act = n => room.makeAction(n);
-    this.a = { lobby: act('lobby'), hello: act('hello'), full: act('full'), start: act('start'), st: act('st'), ev: act('ev'), ping: act('ping'), pong: act('pong') };
+    this.a = { lobby: act('lobby'), hello: act('hello'), full: act('full'), start: act('start'), st: act('st'), ev: act('ev'), ping: act('ping'), pong: act('pong'), bye: act('bye') };
     const self = await room.getSelf();
     if (this.room !== room) return; // closed while connecting
     this.selfId = self.peerId;
 
-    room.onError(err => { console.warn('[net]', err.code, err.message); if (err.code === 'room-full' && this.status === 'connecting') this.fail('That lobby is full (6/6).'); });
-    room.onPeerJoin(({ peerId }) => { if (this.status !== 'closed') this.sendHello(peerId); });
-    room.onPeerLeave(({ peerId }) => this.peerLeft(peerId));
+    room.onError(err => {
+      console.warn('[net]', err.code, err.message);
+      if (err.code !== 'room-full') this.lastErr = err.code + (err.message ? ': ' + err.message : '');
+      if (err.code === 'room-full' && this.status === 'connecting') this.fail('That lobby is full (6/6).');
+    });
+    room.onPeerJoin(({ peerId }) => { if (this.status !== 'closed' && this.status !== 'error') { this.peerBack(peerId); this.sendHello(peerId); } });
+    room.onPeerLeave(({ peerId }) => this.peerLost(peerId));
+    this.a.bye.onMessage((_, { peerId }) => this.peerGone(peerId)); // left on purpose: no grace period
 
     this.a.hello.onMessage((d, { peerId }) => this.gotHello(d, peerId));
     this.a.lobby.onMessage((d, { peerId }) => this.gotLobby(d, peerId));
@@ -86,7 +92,12 @@ export class NetLobby {
 
   close(silent) {
     for (const t of this.timers) clearTimeout(t); this.timers = [];
-    if (this.room) { const r = this.room; this.room = null; r.leave().catch(() => {}); }
+    for (const t of this.lost.values()) clearTimeout(t); this.lost.clear(); this.hostLostAt = 0;
+    if (this.room) {
+      const r = this.room, bye = this.a && this.a.bye; this.room = null;
+      // tell everyone this is a real goodbye, then leave
+      Promise.race([bye ? bye.send({}).catch(() => {}) : null, new Promise(res => setTimeout(res, 300))]).finally(() => r.leave().catch(() => {}));
+    }
     this.players = []; this.hostId = null; this.selfId = null; this.status = 'closed'; this.raceHandlers = null;
     this.offset = 0; this.bestRtt = Infinity;
     if (!silent) this.emit('update');
@@ -107,7 +118,7 @@ export class NetLobby {
       p = safePlayer({ id: peerId, name, car: d.car, status: d.status });
       this.players.push(p);
       this.emit('joined', p);
-    } else Object.assign(p, safePlayer({ id: peerId, name, car: d.car, status: d.status }));
+    } else Object.assign(p, safePlayer({ id: peerId, name, car: d.car, status: d.status }), { away: false });
     this.broadcastLobby();
   }
   gotLobby(d, peerId) {
@@ -131,10 +142,38 @@ export class NetLobby {
     this.a.lobby.send({ host: this.selfId, players: this.players, settings: this.settings }).catch(() => {});
     this.emit('update');
   }
-  peerLeft(peerId) {
+  // the link to a peer dropped: wait for Trystero to reconnect before giving up on them
+  peerLost(peerId) {
+    if (this.status === 'closed' || this.status === 'error' || this.lost.has(peerId)) return;
+    const isHostLink = !this.isHost && peerId === this.hostId;
+    const p = this.players.find(x => x.id === peerId);
+    if (!isHostLink && !p) return;
+    console.warn('[net] lost link to', peerId, this.lastErr);
+    this.lost.set(peerId, setTimeout(() => { this.lost.delete(peerId); this.peerGone(peerId, true); }, GRACE_MS));
+    if (isHostLink) { this.hostLostAt = Date.now(); this.emit('hostlost'); }
+    else if (p && this.isHost) { p.away = true; this.broadcastLobby(); }
+    this.raceHandlers?.lost?.(peerId);
+    this.emit('update');
+  }
+  peerBack(peerId) {
+    const t = this.lost.get(peerId);
+    if (!t) return;
+    clearTimeout(t); this.lost.delete(peerId);
+    console.warn('[net] link back to', peerId);
+    if (!this.isHost && peerId === this.hostId) { this.hostLostAt = 0; this.emit('hostback'); }
+    const p = this.players.find(x => x.id === peerId);
+    if (p && this.isHost) { p.away = false; this.broadcastLobby(); }
+    this.emit('update');
+  }
+  // the peer left for good (said goodbye, or never came back)
+  peerGone(peerId, timedOut) {
     if (this.status === 'closed' || this.status === 'error') return;
-    this.raceHandlers?.left(peerId);
-    if (!this.isHost && peerId === this.hostId) { this.error = 'The host closed the lobby.'; const r = this.raceHandlers; this.close(true); this.status = 'error'; this.emit('hostgone'); this.emit('update'); return; }
+    const t = this.lost.get(peerId); if (t) { clearTimeout(t); this.lost.delete(peerId); }
+    this.raceHandlers?.left(peerId, timedOut);
+    if (!this.isHost && peerId === this.hostId) {
+      this.error = timedOut ? 'Lost the connection to the host.' + (this.lastErr ? ' (' + this.lastErr + ')' : '') : 'The host closed the lobby.';
+      this.close(true); this.status = 'error'; this.emit('hostgone', { timedOut }); this.emit('update'); return;
+    }
     if (this.isHost) {
       const p = this.players.find(x => x.id === peerId);
       if (p) { this.players = this.players.filter(x => x !== p); this.emit('left', p); this.broadcastLobby(); }

@@ -217,8 +217,13 @@ export class Race {
         if (d.r !== this.cfg.raceId) return;
         if (d.t === 'quit') drop(this.byNet.get(peerId), 'LEFT THE RACE');
       },
-      left: peerId => {
-        drop(this.byNet.get(peerId), 'DISCONNECTED');
+      lost: peerId => {
+        const c = this.byNet.get(peerId);
+        const who = peerId === net.hostId ? 'HOST' : c ? c.name.toUpperCase() : null;
+        if (who && this.views[0]) this.views[0].hud.toast(`CONNECTION TO ${who} LOST · RECONNECTING…`, 'bad');
+      },
+      left: (peerId, timedOut) => {
+        drop(this.byNet.get(peerId), timedOut ? 'DISCONNECTED' : 'LEFT THE RACE');
         if (peerId === net.hostId) for (const c of this.cars) if (c.remote && c.netId.startsWith('bot')) drop(c);
       },
     };

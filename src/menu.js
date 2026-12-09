@@ -361,7 +361,7 @@ export class Menu {
   }
   startOnline() {
     if (!net.isHost || net.status !== 'lobby') return;
-    if (net.players.some(p => p.status === 'race')) { sfx.deny(); return; }
+    if (net.players.some(p => p.status === 'race' || p.away)) { sfx.deny(); return; }
     const S = net.settings;
     if (!trackOpen(TRACKS[S.track])) { sfx.deny(); return; }
     // humans in a random grid order, then the bots
@@ -385,8 +385,14 @@ export class Menu {
     if (kind === 'joined') { sfx.overtake(); if (this.app.state !== 'race') this.app.globalToast('🌐', 'PLAYER JOINED', d.name); }
     if (kind === 'left') { if (this.app.state !== 'race') this.app.globalToast('🌐', 'PLAYER LEFT', d.name); }
     if (kind === 'hostgone') {
-      if (this.app.state === 'race') { const r = this.app.race; if (r && r.views[0]) r.views[0].hud.toast('HOST LEFT · LOBBY CLOSED', 'bad'); }
-      else this.app.globalToast('🌐', 'LOBBY CLOSED', 'The host left the lobby');
+      const why = d && d.timedOut ? 'Lost the connection to the host' : 'The host left the lobby';
+      if (this.app.state === 'race') { const r = this.app.race; if (r && r.views[0]) r.views[0].hud.toast((d && d.timedOut ? 'HOST CONNECTION LOST' : 'HOST LEFT') + ' · LOBBY CLOSED', 'bad'); }
+      else this.app.globalToast('🌐', 'LOBBY CLOSED', why);
+    }
+    if (kind === 'hostlost' && this.app.state !== 'race') this.app.globalToast('🌐', 'CONNECTION LOST', 'Reconnecting to the host…');
+    if (kind === 'hostback') {
+      if (this.app.state === 'race') { const r = this.app.race; if (r && r.views[0]) r.views[0].hud.toast('RECONNECTED TO HOST', 'good'); }
+      else this.app.globalToast('🌐', 'RECONNECTED', 'Back in the lobby');
     }
     if (this.screen === 'online' && !this.overlay && this.app.state !== 'race') this.show('online', this.params);
   }
@@ -419,10 +425,11 @@ export class Menu {
     }
     // in a lobby
     const S = net.settings || {}, host = net.isHost, tr = TRACKS[S.track] || TRACKS[0];
-    const racing = net.players.filter(x => x.status === 'race').length;
+    const racing = net.players.filter(x => x.status === 'race').length, away = net.players.filter(x => x.away).length;
+    const hostLost = !host && net.hostLostAt > 0;
     const players = net.players.map(pl => {
       const d = CARS.find(c => c.id === pl.car?.carId) || CARS[0];
-      const tags = (pl.id === net.hostId ? '<em class="otag">HOST</em>' : '') + (pl.id === net.selfId ? '<em class="otag me">YOU</em>' : '') + (pl.status === 'race' ? '<em class="otag race">RACING</em>' : '');
+      const tags = (pl.id === net.hostId ? '<em class="otag">HOST</em>' : '') + (pl.id === net.selfId ? '<em class="otag me">YOU</em>' : '') + (pl.status === 'race' ? '<em class="otag race">RACING</em>' : '') + (pl.away ? '<em class="otag away">RECONNECTING…</em>' : '');
       return `<div class="${pl.id === net.selfId ? 'me' : ''}"><u style="background:${pl.car?.color || '#888'}"></u><span>${pl.name}${tags}</span><small>${d.n}</small></div>`;
     }).join('') + Array.from({ length: MAX_PLAYERS - net.players.length }, () => `<div class="empty"><u></u><span>Open slot</span><small></small></div>`).join('');
     const seg = (key, opts, cur) => `<div class="seg">${opts.map(([v, n]) => `<button class="${cur === v ? 'on' : ''}" ${host ? `data-act="oset:${key}:${v}"` : 'disabled'}>${n}</button>`).join('')}</div>`;
@@ -431,8 +438,8 @@ export class Menu {
     const wx = WEATHERS.filter(([v]) => !(space && (v === 'rain' || v === 'snow'))).map(([v, n]) => [v, n.toUpperCase()]);
     this.after = () => { const big = this.ui.querySelector('.tp-map'); if (big) this.drawTrack(big, S.track, 'big'); };
     const start = host
-      ? `<button class="btn big" data-act="ostart" data-primary ${racing ? 'disabled' : ''}>${racing ? `WAITING FOR ${racing} RACING…` : 'START RACE'}</button>`
-      : `<div class="desc owait">${racing ? 'A race is in progress — you will join the next one.' : 'Waiting for the host to start the race…'}</div>`;
+      ? `<button class="btn big" data-act="ostart" data-primary ${racing || away ? 'disabled' : ''}>${racing ? `WAITING FOR ${racing} RACING…` : away ? 'WAITING FOR RECONNECT…' : 'START RACE'}</button>`
+      : `<div class="desc owait">${hostLost ? '⚠ Connection to the host lost — reconnecting…' : racing ? 'A race is in progress — you will join the next one.' : 'Waiting for the host to start the race…'}</div>`;
     return `<div class="screen online">${this.topbar('ONLINE <span class="thin">06</span>')}
       <div class="cols">
         <div class="panel glass trackpanel"><h2>TRACK</h2>

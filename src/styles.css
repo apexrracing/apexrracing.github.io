@@ -461,3 +461,4 @@ input[type=range] { accent-color: var(--acc); width: 100%; }
 .owait { flex: 1; text-align: right; align-self: center; }
 .online .seg button[disabled], .online .toggle[disabled] { cursor: default; }
 @media (max-width: 760px) { .ocodebig i { font-size: 34px; width: 34px; } .ocode { font-size: 34px; letter-spacing: 8px; } }
+.otag.away { background: #c2261d; }
