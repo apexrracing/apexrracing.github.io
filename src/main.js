@@ -1,0 +1,215 @@
+// Entry point: renderer, main loop, app state machine, rewards & achievements.
+import * as THREE from 'three';
+import { CARS, TRACKS, CUPS, POINTS, DIFFICULTY, ACHIEVEMENTS, BOT_NAMES, BOT_COLORS } from './config.js';
+import { profile, save, saveNow, level, upgradesOf, paintOf, unlock, setFull } from './save.js';
+import { checkKey } from './calib.js';
+import { initInput, pollInput, endFrame, pausePressed, isTouchDevice, setupTouch, resetTouch, keyPressed, KEY_HELP } from './input.js';
+import { initAudio, setVolumes, suspendAudio, sfx, music } from './audio.js';
+import { Race } from './race.js';
+import { Menu } from './menu.js';
+import { $, clamp, fmtTime, ordinal, fmtNum, rnd } from './utils.js';
+
+const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const P = profile();
+const app = {
+  renderer, profile: P, settings: P.settings, hudRoot: $('hudRoot'), state: 'title', race: null,
+  save, saveNow,
+  achieve(id) {
+    unlock(id, () => {
+      const a = ACHIEVEMENTS.find(x => x.id === id); if (!a) return;
+      sfx.achievement(); globalToast('🏆', 'ACHIEVEMENT UNLOCKED', a.n + ' — ' + a.d);
+    });
+  },
+  applySettings() {
+    const s = P.settings;
+    const pr = s.quality === 'high' ? Math.min(devicePixelRatio, 2) : s.quality === 'medium' ? Math.min(devicePixelRatio, 1.25) : .85;
+    renderer.setPixelRatio(pr);
+    renderer.shadowMap.enabled = s.quality !== 'low';
+    renderer.setSize(innerWidth, innerHeight, false);
+    setVolumes({ master: s.master, music: s.music, sfx: s.sfx, engine: s.engine });
+    $('fps').style.display = s.fps ? 'block' : 'none';
+    const touchOn = s.touch === 'on' || (s.touch === 'auto' && isTouchDevice());
+    app.touch = touchOn;
+    save();
+  },
+  startRace, onRaceEnd, quitRace, pause, globalToast,
+};
+if (import.meta.env.DEV) window.__app = app; // console debugging in dev builds only
+
+function globalToast(icon, title, text) {
+  const d = document.createElement('div'); d.className = 'gtoast';
+  d.innerHTML = `<div class="ic">${icon}</div><div><b>${title}</b><small>${text}</small></div>`;
+  $('toastRoot').appendChild(d);
+  setTimeout(() => { d.style.transition = 'all .4s'; d.style.opacity = 0; d.style.transform = 'translateY(-20px)'; }, 3600);
+  setTimeout(() => d.remove(), 4100);
+}
+
+const menu = new Menu(app);
+app.menu = menu;
+
+// ── race lifecycle ──
+const TIPS = [
+  'Hold DRIFT while steering into a corner — keep it going for blue, orange then purple sparks, then release for a turbo.',
+  'Tuck in behind a rival to slipstream: you gain speed and nitro.',
+  'Press throttle right as the last red light goes out for a PERFECT START.',
+  'Airtime refills nitro. Land straight to avoid damage.',
+  'The pit lane is on the right, just after the start line. Drive through it to refuel, change tyres and repair.',
+  'Rally cars and the Monster Truck keep their grip on gravel and grass.',
+  'Press C to cycle cameras and B to look behind you.',
+  'Missiles follow the track — a Shield blocks one hit.',
+  'In Time Trial your best lap is saved as a ghost. Beat it!',
+];
+
+function startRace(cfg) {
+  initAudio();
+  $('ldTip').textContent = TIPS[Math.floor(rnd() * TIPS.length)];
+  $('loading').classList.add('on');
+  menu.hide();
+  setTimeout(() => {
+    try {
+      if (app.race) { app.race.dispose(); app.race = null; }
+      app.lastCfg = cfg;
+      app.race = new Race(cfg, app);
+      app.state = 'race';
+      resetTouch();
+      $('touch').classList.toggle('on', !!app.touch && !app.race.split);
+      if (app.touch && !app.race.split && !$('touch').firstChild) setupTouch($('touch'));
+      ensurePauseButton();
+    } catch (e) {
+      console.error(e);
+      alert('Could not build the race: ' + e.message);
+      app.state = 'menu'; menu.show('main');
+    }
+    $('loading').classList.remove('on');
+  }, 60);
+}
+
+function ensurePauseButton() {
+  let b = document.querySelector('.touch-pause');
+  if (!app.touch) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('button'); b.className = 'touch-pause'; b.textContent = '❚❚'; b.onclick = () => pause(true); document.body.appendChild(b); }
+}
+
+function quitRace(to = 'main') {
+  if (app.race) { app.race.dispose(); app.race = null; }
+  $('touch').classList.remove('on');
+  const b = document.querySelector('.touch-pause'); if (b) b.remove();
+  app.state = 'menu';
+  suspendAudio(false);
+  if (to) menu.show(to);
+}
+
+function pause(on) {
+  const r = app.race; if (!r || r.resultsShown) return;
+  if (on === undefined) on = !r.paused;
+  r.setPaused(on);
+  if (on) { music.setIntensity(0); menu.pauseOverlay(); }
+  else { menu.closeOverlay(); music.setIntensity(1); }
+}
+
+// ── rewards ──
+const BASE = [2500, 1800, 1400, 1100, 900, 750, 600, 500, 420, 360, 300, 260];
+function onRaceEnd(res) {
+  const cfg = app.lastCfg;
+  const me = res.rows.find(r => r.player === 0);
+  const out = { res, cfg, credits: 0, xp: 0, lines: [] };
+  const diffR = DIFFICULTY[cfg.diff ?? 1].reward;
+  const L0 = level();
+  if (!res.split && me) {
+    let cr = 0;
+    if (res.mode === 'tutorial') { cr = P.tutDone ? 100 : 1500; out.lines.push(P.tutDone ? 'Tutorial lap' : 'Tutorial complete · first-time bonus'); P.tutDone = true; }
+    else if (res.mode === 'trial') { cr = res.newRecord ? 600 : 150; out.lines.push(res.newRecord ? 'New track record' : 'Practice bonus'); }
+    else if (res.mode === 'drift') { cr = Math.round((res.drift[0] || 0) / 30); out.lines.push('Drift score ' + fmtNum(res.drift[0] || 0)); }
+    else {
+      const lapsF = Math.max(.7, Math.min(2, (cfg.laps || 3) / 3));
+      const fieldF = Math.max(.4, (res.rows.length - 1) / 7);
+      cr = Math.round((BASE[me.pos - 1] || 200) * diffR * lapsF * fieldF);
+      out.lines.push(`${ordinal(me.pos)} place · ${DIFFICULTY[cfg.diff].n}`);
+      if (res.newRecord) { cr += 400; out.lines.push('Track record +400'); }
+      if (me.dmg < 5 && me.pos === 1) { cr += 300; out.lines.push('Flawless +300'); }
+    }
+    out.credits = cr; out.xp = Math.round(cr / 4 + 60);
+    P.credits += cr; P.xp += out.xp;
+    // stats
+    P.stats.races++;
+    if (res.mode !== 'trial' && res.mode !== 'drift' && res.mode !== 'tutorial') {
+      if (me.pos === 1) P.stats.wins++;
+      if (me.pos <= 3) P.stats.podiums++;
+    }
+    for (const k in res.statDelta) P.stats[k] = (P.stats[k] || 0) + res.statDelta[k];
+    if (res.mode === 'drift') P.stats.driftBest = Math.max(P.stats.driftBest || 0, res.drift[0] || 0);
+    P.stats.km += res.distance / 1000;
+    // achievements
+    const racing = res.mode === 'race' || res.mode === 'items' || res.mode === 'elim';
+    if (racing && me.pos === 1) {
+      app.achieve('first_win');
+      if (TRACKS[cfg.track]?.id === 'moon') app.achieve('moonshot');
+      if (me.dmg < 5) app.achieve('flawless');
+      if (me.lastAfterLap1) app.achieve('comeback');
+      if (cfg.diff === 3) app.achieve('insane_win');
+      if (res.mode === 'elim') app.achieve('eliminator');
+    }
+    if (P.stats.podiums >= 5) app.achieve('podium5');
+    if ((P.stats.missileHits || 0) >= 5) app.achieve('missile5');
+  }
+  if (res.split) app.achieve('split');
+  // career
+  if (cfg.cup) {
+    const C = P.career;
+    if (C && C.cup === cfg.cup) {
+      for (const r of res.rows) C.pts[r.name] = (C.pts[r.name] || 0) + (POINTS[r.pos - 1] || 0);
+      C.results.push(res.rows.map(r => ({ name: r.name, pos: r.pos })));
+      C.idx++;
+      const cup = CUPS.find(c => c.id === cfg.cup);
+      if (C.idx >= cup.races.length) {
+        const table = Object.entries(C.pts).sort((a, b) => b[1] - a[1]);
+        const myPos = table.findIndex(([n]) => n === P.name) + 1;
+        out.cupDone = { cup, table, myPos };
+        const prev = P.cups[cup.id];
+        if (!prev || myPos < prev) P.cups[cup.id] = myPos;
+        if (myPos <= 3) { const prize = Math.round(cup.prize * [1, .5, .25][myPos - 1]); P.credits += prize; out.cupDone.prize = prize; }
+        if (myPos === 1) app.achieve('cup_' + cup.id);
+        P.career = null;
+      }
+    }
+  }
+  if (level() > L0) { sfx.levelUp(); globalToast('⭐', 'LEVEL UP!', 'You reached level ' + level()); }
+  saveNow();
+  menu.results(out);
+}
+
+// ── main loop ──
+let last = performance.now(), fpsAcc = 0, fpsN = 0;
+function loop(t) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(.05, (t - last) / 1000 || 0); last = t;
+  pollInput();
+  if (app.state === 'race' && app.race) {
+    if (pausePressed() && !app.race.resultsShown && !menu.overlayBlocking()) pause();
+    menu.keys(true);
+    app.race.update(dt);
+    app.race.render();
+  } else {
+    menu.update(dt);
+    menu.keys(false);
+    menu.render();
+  }
+  endFrame();
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc > .5) { $('fps').textContent = Math.round(fpsN / fpsAcc) + ' fps'; fpsAcc = 0; fpsN = 0; }
+}
+
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); if (app.race) app.race.resize(); menu.resize(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && app.state === 'race' && app.race && !app.race.paused) pause(true); });
+
+initInput();
+app.applySettings();
+menu.show('title');
+checkKey(P.cal).then(ok => { setFull(ok); if (!ok && P.cal) { delete P.cal; save(); } if (ok && menu.screen && menu.screen !== 'title') menu.show(menu.screen, menu.params); });
+requestAnimationFrame(loop);

@@ -1,0 +1,325 @@
+// Arcade vehicle physics + per-car race state and mesh syncing.
+import { PHYS } from './config.js';
+import { clamp, wrapAngle, rnd } from './utils.js';
+import { buildCar } from './carModels.js';
+
+const G = PHYS.G;
+export const DRIFT_LEVEL_T = [0, .75, 1.7, 2.9];
+export const MINI_TURBO = [0, .55, 1.05, 1.7];
+
+export class Car {
+  constructor(def, o) {
+    this.def = def; this.name = o.name; this.isAI = !!o.ai; this.player = o.player ?? -1;
+    this.color = o.color; this.stripe = o.stripe;
+    const up = o.upgrades || { engine: 0, tires: 0, nitro: 0, armor: 0 };
+    this.up = up;
+    this.pw = def.pw * (1 + .055 * up.engine);
+    this.vmax = def.vt * (1 + .03 * up.engine);
+    this.grip = def.gr * (1 + .045 * up.tires);
+    this.ds = def.ds;
+    this.mass = def.mass * (1 + .08 * up.armor);
+    this.armor = 1 + .18 * up.armor + (def.shape === 'monster' ? .35 : 0);
+    this.nitroPower = 1 + .14 * up.nitro;
+    this.nitroDur = 2.6 * (1 + .15 * up.nitro);
+    this.wear = 1 - .12 * up.tires;
+    this.radius = Math.max(def.wd, 2) * .55;
+    this.halfLen = def.len * .5;
+    this.mesh = buildCar(def, o.color, o.stripe, { number: o.number });
+    this.u = this.mesh.userData;
+    this.reset();
+  }
+  reset() {
+    Object.assign(this, {
+      x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, h: 0, yawRate: 0, steer: 0, vf: 0, vl: 0, sp: 0, af: 0, al: 0,
+      ctl: { steer: 0, throttle: 0, brake: 0, drift: 0, nitro: 0, item: 0 },
+      nitro: .35, nitroOn: false, boostT: 0, boostKind: '', drifting: false, driftDir: 0, driftT: 0, driftLevel: 0, driftCharge: 0,
+      hp: PHYS.MAX_HP, fuel: 100, tire: 100, dmgTaken: 0,
+      li: 0, lt: 0, lat: 0, lap: 0, lapStart: 0, best: Infinity, last: Infinity, prog: 0, finished: false, finishTime: 0, eliminated: false,
+      air: false, airT: 0, airMax: 0, spinT: 0, shieldT: 0, slowT: 0, dead: 0, inv: 0, draftT: 0, drafting: false,
+      inPit: false, pitService: 0, wrongT: 0, slip: 0, offroad: false, wallHitT: 0, item: null, itemAnim: 0,
+      launch: 0, crossedLine: 0, susP: 0, susR: 0, susPV: 0, susRV: 0, bodyBob: 0, lastLand: 0,
+    });
+  }
+  place(track, i, lat) {
+    const p = track.pos(i, lat);
+    this.x = p.x; this.z = p.z; this.y = track.roadY(i, 0, lat); this.h = track.hd[i];
+    this.vx = this.vz = this.vy = this.yawRate = 0;
+    this.li = i; this.lat = lat;
+  }
+
+  // ── physics step ──
+  step(dt, env) {
+    const T = env.track, c = this.ctl;
+    if (this.dead > 0) return;
+    const sh = Math.sin(this.h), ch = Math.cos(this.h);
+    const Fx = sh, Fz = ch, Rx = -ch, Rz = sh;
+    let vf = this.vx * Fx + this.vz * Fz, vl = this.vx * Rx + this.vz * Rz;
+    const sp = Math.hypot(this.vx, this.vz);
+    const canDrive = env.started && !this.finishedStop;
+
+    // controls
+    let steerIn = c.steer, throttle = canDrive ? c.throttle : 0, brake = canDrive ? c.brake : 0;
+    if (this.spinT > 0) { throttle = 0; brake = .3; }
+    const rate = c.analog ? 16 : (Math.sign(steerIn) !== Math.sign(this.steer) ? 11 : 6.5);
+    this.steer += (steerIn - this.steer) * Math.min(1, dt * rate);
+
+    // surface
+    const edge = T.w / 2 + .6;
+    const inPitLane = T.pitBlend[this.li] > .3 && this.lat > T.pitDivider - .2;
+    this.offroad = !inPitLane && Math.abs(this.lat - T.branchC(this.li, this.lat)) > edge;
+    const gravel = T.grip < .9 && !T.def.theme.includes('arctic');
+    const surf = this.offroad ? (this.def.rally || this.def.shape === 'monster' ? .9 : .72) : 1;
+    const terrainBonus = (this.def.rally && T.grip < 1) ? 1.22 : (this.def.shape === 'monster' && gravel ? 1.12 : 1);
+    const tireF = env.wear ? .72 + .28 * this.tire / 100 : 1;
+    const gripM = this.grip * T.grip * env.gripMul * tireF * surf * terrainBonus * (env.assist && !this.isAI ? 1.08 : 1);
+
+    // engine & boosts
+    const nitroWant = c.nitro && this.nitro > 0 && canDrive && !this.spinT;
+    this.nitroOn = nitroWant;
+    if (nitroWant) this.nitro = Math.max(0, this.nitro - dt / this.nitroDur);
+    const boosting = this.nitroOn || this.boostT > 0;
+    const hpF = .72 + .28 * this.hp / PHYS.MAX_HP, fuelF = env.wear && this.fuel <= 0 ? .35 : 1, slowF = this.slowT > 0 ? .45 : 1;
+    const draftF = this.drafting ? 1.07 : 1;
+    let vtop = this.vmax * hpF * (boosting ? 1.2 * (this.nitroOn ? this.nitroPower * .95 : 1) : 1) * draftF * (this.slowT > 0 ? .7 : 1) * (this.offroad ? .78 : 1);
+    if (inPitLane) vtop = Math.min(vtop, PHYS.PIT_SPEED);
+    let af = 0;
+    if (throttle > 0) af += this.pw * hpF * fuelF * slowF * throttle * Math.max(0, 1 - Math.pow(Math.max(vf, 0) / vtop, 2.4));
+    if (boosting && vf < vtop) af += this.pw * (this.nitroOn ? .85 * this.nitroPower : 1.05);
+    if (this.drafting && throttle > 0 && vf < vtop) af += 1.6;
+    if (brake > 0) af -= vf > 1 ? 27 * brake : (vf > -13 ? this.pw * .55 * brake : 0);
+    const s = Math.sign(vf);
+    af -= s * (.35 + .00018 * vf * vf + (this.offroad ? 1.6 + .006 * vf * vf : 0));
+    if (vf > vtop + 1) af -= (vf - vtop) * (inPitLane ? 6 : 1.4); // speed limiter / over-speed decay
+    if (c.drift && !this.drifting && canDrive) af -= 5 * Math.min(1, sp / 10);
+    // slope
+    if (!this.air) {
+      const a = (this.li - 2 + T.N) % T.N, b = (this.li + 2) % T.N;
+      const grade = (T.roadY(b, 0, this.lat) - T.roadY(a, 0, this.lat)) / (4 * T.step);
+      const dir = Fx * Math.sin(T.hd[this.li]) + Fz * Math.cos(T.hd[this.li]);
+      af -= G * grade * dir * .85;
+    }
+
+    // drifting
+    const wantDrift = c.drift && canDrive && !this.air && this.spinT <= 0;
+    if (!this.drifting && wantDrift && Math.abs(this.steer) > .3 && sp > 14) {
+      this.drifting = true; this.driftDir = Math.sign(this.steer); this.driftT = 0; this.driftCharge = 0; this.driftLevel = 0;
+      if (this.onDriftStart) this.onDriftStart(this);
+    }
+    if (this.drifting) {
+      const into = this.steer * this.driftDir;
+      this.driftT += dt;
+      this.driftCharge += dt * (.65 + .55 * Math.max(0, into)) * this.def.dr;
+      let lvl = 0; for (let k = 1; k <= 3; k++) if (this.driftCharge >= DRIFT_LEVEL_T[k]) lvl = k;
+      if (lvl > this.driftLevel) { this.driftLevel = lvl; if (this.onDriftLevel) this.onDriftLevel(this, lvl); }
+      this.nitro = Math.min(1, this.nitro + dt * .07);
+      if (!wantDrift || sp < 9 || into < -.85 && this.driftT > .3) {
+        this.drifting = false;
+        if (this.driftLevel > 0) {
+          this.boostT = Math.max(this.boostT, MINI_TURBO[this.driftLevel]); this.boostKind = 'mini';
+          if (this.onMiniTurbo) this.onMiniTurbo(this, this.driftLevel);
+        }
+        this.driftLevel = 0;
+      }
+    }
+
+    // lateral grip
+    const aero = G + this.ds * sp * sp * 1.1;
+    let am = gripM * aero;
+    let latGrip = am;
+    if (this.drifting) latGrip *= .5 / Math.sqrt(this.def.dr);
+    else if (c.drift && canDrive) latGrip *= .62;
+    if (this.spinT > 0) latGrip *= .25;
+    if (!this.isAI && !this.drifting) latGrip *= Math.max(.7, 1 - .14 * brake * (vf > 10) - .06 * Math.abs(this.steer) * (sp > 15));
+    let al = clamp(-vl * 11, -latGrip, latGrip);
+    if (this.air) { al *= .05; af *= .15; }
+    this.slip = clamp((Math.abs(vl) - 2.5) / 7, 0, 1) + (this.drifting ? .45 : 0) + (brake > .5 && vf > 15 ? .25 : 0);
+
+    // yaw
+    const wb = 2.6;
+    const steerMax = .62 / (1 + (sp / 17) ** 2);
+    let target = -vf * Math.tan(this.steer * steerMax) / wb;
+    const lim = am * 1.15 / Math.max(Math.abs(vf), 5);
+    target = clamp(target, -lim, lim);
+    if (this.drifting) {
+      const into = this.steer * this.driftDir;
+      target = -this.driftDir * (.42 + .5 * (into + 1) / 2 + .15 * this.def.dr) * Math.min(1.25, sp / 22) * (sp > 0 ? 1.0 : 0);
+      target += -clamp(vl / Math.max(vf, 6), -1, 1) * .6;
+    } else if (vf > 0) {
+      target += -clamp(vl / Math.max(vf, 6), -1, 1) * 2.2;
+    }
+    if (this.spinT > 0) target = 7 * (this.spinDir || 1);
+    if (this.air) target = this.yawRate;
+    this.yawRate += (target - this.yawRate) * Math.min(1, dt * (this.drifting ? 7 : 11));
+    this.h += this.yawRate * dt;
+
+    // integrate
+    this.vx += (Fx * af + Rx * al) * dt;
+    this.vz += (Fz * af + Rz * al) * dt;
+    if (!throttle && !brake && sp < 1) { this.vx *= 1 - dt * 5; this.vz *= 1 - dt * 5; }
+    if (this.spinT > 0) { this.vx *= 1 - dt * .9; this.vz *= 1 - dt * .9; }
+    this.x += this.vx * dt; this.z += this.vz * dt;
+    this.af = af; this.al = al;
+
+    // wear
+    if (env.wear && canDrive) {
+      this.fuel = Math.max(0, this.fuel - throttle * dt * .42 * env.wearRate);
+      this.tire = Math.max(0, this.tire - dt * (Math.abs(al) * .022 + brake * .12 * (vf > 5) + (this.drifting ? .5 : 0)) * this.wear * env.wearRate);
+    }
+
+    // locate on track & handle walls
+    const L = T.locate(this.x, this.z, this.li, _loc);
+    const prevLat = this.lat, prevI = this.li;
+    this.li = L.i; this.lt = L.t; this.lat = L.lat;
+    this.collideWalls(T, prevLat, env);
+
+    // vertical
+    const lat = clamp(this.lat, T.leftLimit(this.li), T.rightLimit(this.li));
+    const ground = T.roadY(this.li, this.lt, lat);
+    if (!this.air) {
+      const yBallistic = this.y + this.vy * dt - G * 1.2 * dt * dt;
+      if (ground < yBallistic - .05 && this.vy > 2.2) { this.air = true; this.airT = 0; this.vy -= G * 1.6 * T.gravity * dt; this.y += this.vy * dt; }
+      else { this.vy = clamp((ground - this.y) / dt, -25, 25); this.y = ground; }
+    } else {
+      this.airT += dt; this.vy -= G * 1.65 * T.gravity * dt; this.y += this.vy * dt;
+      this.nitro = Math.min(1, this.nitro + dt * .14);
+      if (this.y <= ground) {
+        const impact = -this.vy;
+        this.y = ground; this.air = false; this.airMax = Math.max(this.airMax, this.airT);
+        if (impact > 11) this.damage((impact - 11) * 1.2 / this.armor, env);
+        this.vx *= .96; this.vz *= .96; this.susPV -= impact * .05; this.lastLand = impact;
+        if (this.onLand) this.onLand(this, impact, this.airT);
+        this.vy = 0;
+      }
+    }
+    // bookkeeping
+    this.vf = vf; this.vl = vl; this.sp = Math.hypot(this.vx, this.vz);
+    this.inPit = T.pitBlend[this.li] > .9 && this.lat > T.pitDivider;
+    if (this.li < prevI - T.N / 2) this.crossedLine = 1; else if (this.li > prevI + T.N / 2) this.crossedLine = -1;
+  }
+
+  collideWalls(T, prevLat, env) {
+    const half = this.def.wd * .5;
+    const lo = T.leftLimit(this.li) + half, hi = T.rightLimit(this.li) - half;
+    let n = 0, pen = 0;
+    if (this.lat < lo) { n = 1; pen = lo - this.lat; } else if (this.lat > hi) { n = -1; pen = this.lat - hi; }
+    // pit divider: a low wall between race track and pit lane
+    const d = T.pitDivider;
+    if (!n && this.li >= T.pit.div0 && this.li < T.pit.div1) {
+      if (prevLat < d - half + .05 && this.lat > d - half) { n = -1; pen = this.lat - (d - half); }
+      else if (prevLat > d + half - .05 && this.lat < d + half) { n = 1; pen = (d + half) - this.lat; }
+    }
+    // island between the two routes of a fork
+    const isl = !n && T.island(this.li);
+    if (isl) {
+      const a = isl[0] - half, b = isl[1] + half;
+      if (this.lat > a && this.lat < b) {
+        const fromLeft = prevLat <= a + .05 ? true : prevLat >= b - .05 ? false : (this.lat - a < b - this.lat);
+        if (fromLeft) { n = -1; pen = this.lat - a; } else { n = 1; pen = b - this.lat; }
+      }
+    }
+    if (!n) return;
+    const i = this.li, nx = T.rx[i] * n, nz = T.rz[i] * n; // normal pointing back into the drivable area
+    this.x += nx * pen; this.z += nz * pen; this.lat += n * pen;
+    const vn = this.vx * nx + this.vz * nz;
+    if (vn < 0) {
+      const imp = -vn;
+      this.vx += nx * imp * 1.3; this.vz += nz * imp * 1.3;
+      const tf = Math.max(.55, 1 - imp * .03);
+      this.vx *= tf; this.vz *= tf;
+      // steer the nose back along the track
+      const dh = wrapAngle(T.hd[i] - this.h);
+      if (Math.abs(dh) < 1.4) this.h += dh * Math.min(1, imp * .04);
+      this.yawRate *= .5;
+      if (imp > 3.5) this.damage((imp - 3.5) * 1.3 / this.armor, env);
+      if (this.onWall) this.onWall(this, imp, n);
+      this.wallHitT = .2;
+    }
+  }
+
+  damage(v, env) {
+    if (this.inv > 0 || this.dead > 0 || this.shieldT > 0 || this.finished || !env.started || env.noDamage) return;
+    const dmg = v / (env.lifeFactor || 1);
+    this.hp = Math.max(0, this.hp - dmg); this.dmgTaken += dmg;
+  }
+
+  respawnAt(T, i) {
+    const lat = T.env[i] > 0 ? T.safeLat(i, this.lat) : clamp(T.line ? T.line[i] * .3 : 0, -T.w / 4, T.w / 4);
+    this.place(T, i, lat);
+    this.hp = Math.max(this.hp, 85); this.inv = 2.2; this.air = false; this.spinT = 0; this.drifting = false; this.dead = 0;
+    this.mesh.visible = true;
+  }
+
+  // ── visuals ──
+  syncMesh(dt, t, T) {
+    const m = this.mesh, u = this.u;
+    if (this.dead > 0) { m.visible = false; return; }
+    m.position.set(this.x, this.y, this.z);
+    m.rotation.order = 'YXZ';
+    m.rotation.y = this.h;
+    // slope & bank
+    const a = (this.li - 2 + T.N) % T.N, b = (this.li + 2) % T.N;
+    const dir = Math.sin(this.h) * Math.sin(T.hd[this.li]) + Math.cos(this.h) * Math.cos(T.hd[this.li]);
+    let pitch = Math.atan((T.roadY(b, 0, this.lat) - T.roadY(a, 0, this.lat)) / (4 * T.step)) * dir;
+    if (this.air) pitch = Math.atan2(this.vy, this.sp + 8) * .8;
+    this.pitchS = (this.pitchS || 0) + (pitch - (this.pitchS || 0)) * Math.min(1, dt * 8);
+    m.rotation.x = -this.pitchS;
+    m.rotation.z = -T.bank[this.li] * dir;
+    // suspension springs on the body
+    const tp = clamp(-this.af * .006, -.07, .07), tr = clamp(this.al * .006, -.08, .08);
+    this.susPV += ((tp - this.susP) * 120 - this.susPV * 12) * dt; this.susP += this.susPV * dt;
+    this.susRV += ((tr - this.susR) * 120 - this.susRV * 12) * dt; this.susR += this.susRV * dt;
+    u.body.rotation.x = this.susP; u.body.rotation.z = this.susR + (this.drifting ? -this.driftDir * .03 : 0);
+    u.body.position.y = Math.sin(t * 30) * .006 * Math.min(1, this.sp / 30) + clamp(this.susPV * .02, -.06, .06);
+    // wheels
+    const spin = this.vf * dt / u.wheelR;
+    for (const w of u.wheels) w.rotation.x += (this.drifting && this.ctl.throttle ? spin * 1.4 : spin);
+    for (const s of u.steer) s.rotation.y = -this.steer * .42 + (this.drifting ? this.driftDir * .25 : 0);
+    // lights
+    u.tail.emissiveIntensity = this.ctl.brake > .1 ? 4 : 1;
+    // active rear wing: flips up under braking
+    if (u.aero) u.aero.rotation.x += ((this.ctl.brake > .3 && this.sp > 20 ? -.55 : 0) - u.aero.rotation.x) * Math.min(1, dt * 10);
+    // invulnerability blink / shield
+    m.visible = !(this.inv > 0) || Math.floor(this.inv * 12) % 2 === 0;
+  }
+}
+const _loc = {};
+
+// Car-vs-car collisions (two circles per car along its length for a capsule-ish shape)
+export function collideCars(cars, env, onHit) {
+  const n = cars.length;
+  for (let a = 0; a < n; a++) {
+    const A = cars[a]; if (A.dead > 0 || A.ghost) continue;
+    for (let b = a + 1; b < n; b++) {
+      const B = cars[b]; if (B.dead > 0 || B.ghost) continue;
+      if (Math.abs(A.y - B.y) > 2.5) continue;
+      const dx0 = B.x - A.x, dz0 = B.z - A.z;
+      if (dx0 * dx0 + dz0 * dz0 > 64) continue;
+      let best = null;
+      for (const oa of [-.5, .5]) for (const ob of [-.5, .5]) {
+        const ax = A.x + Math.sin(A.h) * A.halfLen * oa, az = A.z + Math.cos(A.h) * A.halfLen * oa;
+        const bx = B.x + Math.sin(B.h) * B.halfLen * ob, bz = B.z + Math.cos(B.h) * B.halfLen * ob;
+        const dx = bx - ax, dz = bz - az, d = Math.hypot(dx, dz), r = A.radius + B.radius;
+        if (d < r && (!best || r - d > best.pen)) best = { pen: r - d, nx: dx / (d || 1), nz: dz / (d || 1), px: (ax + bx) / 2, pz: (az + bz) / 2 };
+      }
+      if (!best) continue;
+      const { pen, nx, nz } = best;
+      const ma = A.mass, mb = B.mass, tot = ma + mb;
+      A.x -= nx * pen * mb / tot; A.z -= nz * pen * mb / tot;
+      B.x += nx * pen * ma / tot; B.z += nz * pen * ma / tot;
+      const rv = (B.vx - A.vx) * nx + (B.vz - A.vz) * nz;
+      if (rv < 0) {
+        const j = -(1.35) * rv / (1 / ma + 1 / mb);
+        A.vx -= j * nx / ma; A.vz -= j * nz / ma; B.vx += j * nx / mb; B.vz += j * nz / mb;
+        const imp = -rv;
+        // spin from off-centre hits
+        const ta = (best.px - A.x) * nz - (best.pz - A.z) * nx, tb = (best.px - B.x) * nz - (best.pz - B.z) * nx;
+        A.yawRate += clamp(ta * imp * .05 / ma, -2, 2); B.yawRate -= clamp(tb * imp * .05 / mb, -2, 2);
+        if (imp > 2.5) {
+          A.damage((imp - 2.5) * .9 * mb / ma / A.armor, env);
+          B.damage((imp - 2.5) * .9 * ma / mb / B.armor, env);
+        }
+        onHit && onHit(A, B, imp, best.px, best.pz);
+      }
+    }
+  }
+}

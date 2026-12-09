@@ -1,0 +1,539 @@
+// All front-end screens plus the 3D showroom that sits behind them.
+import * as THREE from 'three';
+import { CARS, TRACKS, THEMES, CUPS, DIFFICULTY, UPGRADES, ACHIEVEMENTS, BOT_NAMES, BOT_COLORS, POINTS } from './config.js';
+import { buildTrack, trackPolylines } from './track.js';
+import { buildCar, repaint, disposeCar } from './carModels.js';
+import { getEnvMap } from './world.js';
+import { profile, save, saveNow, level, levelXp, upgradesOf, paintOf, resetProfile, owns, cupOpen, trackOpen, isFull, setFull } from './save.js';
+import { tryCode, calibAvailable } from './calib.js';
+import { initAudio, sfx, music } from './audio.js';
+import { keyPressed, anyPadPressed, KEY_HELP, isTouchDevice } from './input.js';
+import { $, clamp, fmtTime, ordinal, fmtNum, rnd } from './utils.js';
+
+const T = THREE;
+const PAL = ['#f2f2f2', '#b9bdc6', '#3a3d46', '#111111', '#d8262f', '#ff6b3d', '#f08c2b', '#ffd23f', '#c9d93a', '#3fb36b', '#17a2b8', '#2fa8ff', '#2f4fd8', '#7a2bd8', '#ff5fa2', '#8a5a32'];
+const TROPHY = { rookie: '🥉', pro: '🥈', expert: '🎖️', elite: '🥇', legend: '🏆' };
+const ACH_ICON = { first_win: '🏁', podium5: '🥇', cup_rookie: '🥉', cup_pro: '🥈', cup_elite: '🥇', cup_legend: '🏆', drift3: '🌀', drift50k: '👑', air: '🛫', moonshot: '🌙', cup_expert: '🎖️', shortcut: '⑂', flawless: '✨', comeback: '🔥', missile5: '🚀', eliminator: '⚔️', ghostbuster: '👻', collector: '🚗', insane_win: '😈', split: '🎮' };
+const WEATHERS = [
+  ['auto', 'Auto', 'Track default', 'linear-gradient(160deg,#4a5a9a 0%,#d08a5a 100%)'],
+  ['clear', 'Clear', 'Dry, full grip', 'linear-gradient(160deg,#2f8fe8 0%,#9fd4ff 60%,#ffe2a0 100%)'],
+  ['rain', 'Rain', 'Wet, −12% grip', 'linear-gradient(160deg,#36404c 0%,#6c7884 100%)'],
+  ['night', 'Night', 'Headlights on', 'linear-gradient(160deg,#03061a 0%,#1a1f5a 100%)'],
+  ['snow', 'Snow', 'Cold, −6% grip', 'linear-gradient(160deg,#8fb8d8 0%,#eef6ff 100%)'],
+];
+const WX_ICON = {
+  auto: '<svg viewBox="0 0 32 32"><circle cx="13" cy="13" r="6" fill="#ffd23f"/><path d="M11 24h13a5 5 0 0 0 0-10 7 7 0 0 0-13 2 4 4 0 0 0 0 8z" fill="#fff"/></svg>',
+  clear: '<svg viewBox="0 0 32 32"><g stroke="#ffd23f" stroke-width="2.4" stroke-linecap="round"><path d="M16 3v4M16 25v4M3 16h4M25 16h4M6.8 6.8l2.8 2.8M22.4 22.4l2.8 2.8M6.8 25.2l2.8-2.8M22.4 9.6l2.8-2.8"/></g><circle cx="16" cy="16" r="6.5" fill="#ffd23f"/></svg>',
+  rain: '<svg viewBox="0 0 32 32"><path d="M9 19h15a5 5 0 0 0 0-10 7 7 0 0 0-13 2 4 4 0 0 0-2 8z" fill="#dfe8f0"/><g stroke="#6fc3ff" stroke-width="2.2" stroke-linecap="round"><path d="M11 23l-2 5M17 23l-2 5M23 23l-2 5"/></g></svg>',
+  night: '<svg viewBox="0 0 32 32"><path d="M21 4a12 12 0 1 0 7 19A10 10 0 0 1 21 4z" fill="#e8e6ff"/><circle cx="8" cy="7" r="1.2" fill="#fff"/><circle cx="12" cy="3.5" r=".8" fill="#fff"/></svg>',
+  snow: '<svg viewBox="0 0 32 32"><g stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M16 4v24M5.6 10l20.8 12M5.6 22L26.4 10"/><path d="M13 6l3 3 3-3M13 26l3-3 3 3"/></g></svg>',
+};
+
+export class Menu {
+  constructor(app) {
+    this.app = app; this.P = profile(); this.ui = $('ui');
+    this.trackCache = {}; this.thumbCache = {};
+    this.screen = null; this.params = {}; this.sel = 0;
+    this.buildShowroom();
+    this.ui.addEventListener('click', e => this.onClick(e));
+    this.ui.addEventListener('input', e => this.onInput(e));
+    this.ui.addEventListener('pointerover', e => { if (e.target.closest && e.target.closest('.mm-item,.btn,.tc,.g-car,.cup')) { if (this._hov !== e.target) { this._hov = e.target; sfx.hover(); } } });
+  }
+
+  // ── showroom ──
+  buildShowroom() {
+    const s = this.scene = new T.Scene();
+    const bg = document.createElement('canvas'); bg.width = 2; bg.height = 512; const x = bg.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, 512); g.addColorStop(0, '#060a1c'); g.addColorStop(.55, '#1a2350'); g.addColorStop(1, '#3a2a5a'); x.fillStyle = g; x.fillRect(0, 0, 2, 512);
+    const bt = new T.CanvasTexture(bg); bt.colorSpace = T.SRGBColorSpace; s.background = bt;
+    s.environment = getEnvMap(this.app.renderer); s.environmentIntensity = .8;
+    s.add(new T.HemisphereLight(0xcfe0ff, 0x302040, .8));
+    const key = new T.DirectionalLight(0xfff0dd, 2.2); key.position.set(5, 9, 6); key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
+    Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 }); s.add(key);
+    const rim = new T.DirectionalLight(0xff4fd8, 1.6); rim.position.set(-6, 3, -6); s.add(rim);
+    const rim2 = new T.DirectionalLight(0x3fd1ff, 1.4); rim2.position.set(6, 2, -5); s.add(rim2);
+    const floorTex = document.createElement('canvas'); floorTex.width = floorTex.height = 512; const f = floorTex.getContext('2d');
+    const rg = f.createRadialGradient(256, 256, 20, 256, 256, 256); rg.addColorStop(0, '#2a3466'); rg.addColorStop(.5, '#151b3a'); rg.addColorStop(1, '#151b3a00'); f.fillStyle = rg; f.fillRect(0, 0, 512, 512);
+    f.strokeStyle = '#ffffff10'; for (let i = 0; i < 512; i += 32) { f.beginPath(); f.moveTo(i, 0); f.lineTo(i, 512); f.moveTo(0, i); f.lineTo(512, i); f.stroke(); }
+    const ft = new T.CanvasTexture(floorTex); ft.colorSpace = T.SRGBColorSpace;
+    const floor = new T.Mesh(new T.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: ft, transparent: true, roughness: .4, metalness: .3 }));
+    floor.receiveShadow = true; s.add(floor);
+    this.turn = new T.Group(); s.add(this.turn);
+    const disc = new T.Mesh(new T.CylinderGeometry(4.6, 4.8, .18, 64), new T.MeshStandardMaterial({ color: 0x1c2244, metalness: .8, roughness: .25 }));
+    disc.position.y = .09; disc.receiveShadow = true; this.turn.add(disc);
+    const ring = new T.Mesh(new T.TorusGeometry(4.7, .05, 8, 96), new T.MeshBasicMaterial({ color: 0xffd23f })); ring.rotation.x = Math.PI / 2; ring.position.y = .19; s.add(ring);
+    const ring2 = new T.Mesh(new T.TorusGeometry(5.6, .03, 8, 96), new T.MeshBasicMaterial({ color: 0x3fd1ff })); ring2.rotation.x = Math.PI / 2; ring2.position.y = .02; s.add(ring2);
+    this.cam = new T.PerspectiveCamera(34, 1, .1, 200);
+    this.camA = .8; this.camTarget = .8; this.drag = 0; this.offset = 0; this.offsetT = 0;
+    const cv = this.app.renderer.domElement;
+    let down = false, lx = 0;
+    cv.addEventListener('pointerdown', e => { if (this.app.state !== 'race') { down = true; lx = e.clientX; } });
+    addEventListener('pointerup', () => down = false);
+    addEventListener('pointermove', e => { if (down && this.app.state !== 'race') { this.camTarget -= (e.clientX - lx) * .008; lx = e.clientX; this.drag = 2; } });
+    this.resize();
+  }
+  showCar(id, paint) {
+    const key = id + paint.c + paint.s;
+    if (this.carKey === key) return;
+    if (this.car && this.carId === id) { repaint(this.car, paint.c, paint.s); this.carKey = key; return; }
+    if (this.car) { this.turn.remove(this.car); disposeCar(this.car); }
+    const d = CARS.find(c => c.id === id);
+    this.car = buildCar(d, paint.c, paint.s, { number: 7 }); this.car.position.y = .18;
+    this.car.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    this.turn.add(this.car); this.carId = id; this.carKey = key;
+    this.big = d.shape === 'monster';
+  }
+  update(dt) {
+    if (this.drag > 0) this.drag -= dt; else this.camTarget += dt * .25;
+    this.camA += (this.camTarget - this.camA) * Math.min(1, dt * 6);
+    this.offset += (this.offsetT - this.offset) * Math.min(1, dt * 5);
+    const r = this.big ? 13.5 : 10.5, h = this.big ? 4.2 : 3;
+    this.cam.position.set(Math.sin(this.camA) * r, h, Math.cos(this.camA) * r);
+    this.cam.lookAt(0, this.big ? 1.5 : .8, 0);
+    const w = innerWidth, hh = innerHeight;
+    this.cam.setViewOffset(w, hh, -this.offset * w, 0, w, hh);
+    if (this.car) { const t = performance.now() / 1000; for (const wl of this.car.userData.wheels) wl.rotation.x += dt * 2; this.car.userData.body.position.y = Math.sin(t * 2) * .01; }
+  }
+  // keyboard / gamepad navigation for screens and overlays
+  keys(inRace) {
+    const enter = keyPressed('Enter') || keyPressed('NumpadEnter') || anyPadPressed(0);
+    const esc = keyPressed('Escape') || anyPadPressed(1);
+    if (this.overlay) {
+      if (enter) { const p = this.ui.querySelector('.overlay [data-primary]') || this.ui.querySelector('.overlay [data-back]'); if (p) p.click(); }
+      else if (esc && !inRace) { const b = this.ui.querySelector('.overlay [data-back]'); if (b) b.click(); }
+      return;
+    }
+    if (inRace || !this.screen) return;
+    if (esc) { const b = this.ui.querySelector('[data-back]'); if (b) b.click(); }
+    if (enter) {
+      if (this.screen === 'title') this.startFromTitle();
+      else if (this.screen === 'main') { const items = this.ui.querySelectorAll('.mm-item'); items[this.sel] && items[this.sel].click(); }
+      else { const p = this.ui.querySelector('[data-primary]'); if (p && !p.disabled) p.click(); }
+    }
+    if (this.screen === 'main') {
+      const items = this.ui.querySelectorAll('.mm-item');
+      const mv = (keyPressed('ArrowDown') || keyPressed('KeyS') || anyPadPressed(13) ? 1 : 0) - (keyPressed('ArrowUp') || keyPressed('KeyW') || anyPadPressed(12) ? 1 : 0);
+      if (mv && items.length) { this.sel = (this.sel + mv + items.length) % items.length; items.forEach((e, i) => e.classList.toggle('sel', i === this.sel)); sfx.hover(); }
+    }
+  }
+  render() { this.app.renderer.render(this.scene, this.cam); }
+  resize() { this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix(); }
+
+  // ── helpers ──
+  trackFor(i, rev) { const k = i + (rev ? 'R' : 'F'); return this.trackCache[k] ||= buildTrack(TRACKS[i], rev); }
+  thumb(id, c, s) {
+    const key = id + c + s; if (this.thumbCache[key]) return this.thumbCache[key];
+    if (!this.tr) {
+      this.tr = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); this.tr.setPixelRatio(1); this.tr.setSize(240, 132);
+      this.tr.toneMapping = T.ACESFilmicToneMapping; this.tr.outputColorSpace = T.SRGBColorSpace;
+      this.ts = new T.Scene(); this.ts.environment = getEnvMap(this.tr);
+      this.ts.add(new T.HemisphereLight(0xdfe8ff, 0x404058, 1.4)); const d = new T.DirectionalLight(0xfff0d0, 2); d.position.set(4, 8, 5); this.ts.add(d);
+      this.tc = new T.PerspectiveCamera(28, 240 / 132, .1, 100);
+    }
+    const d = CARS.find(x => x.id === id), big = d.shape === 'monster';
+    if (big) { this.tc.position.set(8.6, 4.8, 10); this.tc.lookAt(0, 1.3, 0); } else { this.tc.position.set(6.6, 3, 7.4); this.tc.lookAt(0, .55, 0); }
+    const m = buildCar(d, c, s); this.ts.add(m); this.tr.render(this.ts, this.tc);
+    const url = this.tr.domElement.toDataURL('image/png'); this.ts.remove(m); disposeCar(m);
+    return this.thumbCache[key] = url;
+  }
+  drawTrack(cv, i, rev) {
+    const Tk = this.trackFor(i, rev), x = cv.getContext('2d'), w = cv.width, h = cv.height, b = Tk.bounds;
+    const th = THEMES[TRACKS[i].theme];
+    const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, th.sky[0]); g.addColorStop(1, th.sky[1]);
+    x.fillStyle = g; x.fillRect(0, 0, w, h); x.fillStyle = '#0b1020aa'; x.fillRect(0, 0, w, h);
+    const pad = 16, sc = Math.min((w - 2 * pad) / (b.x1 - b.x0), (h - 2 * pad) / (b.z1 - b.z0));
+    const X = v => (v - b.cx) * sc + w / 2, Y = v => (v - b.cz) * sc + h / 2;
+    x.lineJoin = x.lineCap = 'round';
+    const seg = (a, bb, lw, col) => { x.beginPath(); for (let k = a; k <= bb; k += 2) { const q = k % Tk.N; k === a ? x.moveTo(X(Tk.xs[q]), Y(Tk.zs[q])) : x.lineTo(X(Tk.xs[q]), Y(Tk.zs[q])); } x.lineWidth = lw; x.strokeStyle = col; x.stroke(); };
+    const lines = trackPolylines(Tk, 2);
+    const poly = (lw, col) => { x.beginPath(); for (const pl of lines) pl.forEach((p, k) => k ? x.lineTo(X(p[0]), Y(p[1])) : x.moveTo(X(p[0]), Y(p[1]))); x.lineWidth = lw; x.strokeStyle = col; x.stroke(); };
+    poly(10, '#000000b0'); poly(5, '#ffffff');
+    for (const f of Tk.forks) { const i = Math.round((f.a + f.b) / 2); x.fillStyle = '#3fd1ff'; x.font = 'bold 11px system-ui'; x.fillText('⑂', X(Tk.xs[i]) - 3, Y(Tk.zs[i]) + 4); }
+    // start + direction arrow
+    const q = 0, hd = Tk.hd[0]; const A = X(Tk.xs[q]), B = Y(Tk.zs[q]);
+    x.fillStyle = '#fff'; x.beginPath(); x.arc(A, B, 4.5, 0, 7); x.fill();
+    const m = Math.round(Tk.N * .5), fx = Math.sin(Tk.hd[m]), fy = Math.cos(Tk.hd[m]), C = X(Tk.xs[m]), D = Y(Tk.zs[m]);
+    x.beginPath(); x.moveTo(C + fx * 8, D + fy * 8); x.lineTo(C - fx * 4 + fy * 5, D - fy * 4 - fx * 5); x.lineTo(C - fx * 4 - fy * 5, D - fy * 4 + fx * 5); x.closePath(); x.fill();
+    for (const bj of Tk.branchJumps) { const l = bj.side < 0 ? -Tk.offL[bj.i] : Tk.offR[bj.i]; x.fillStyle = '#ff7a3c'; x.beginPath(); x.arc(X(Tk.xs[bj.i] + Tk.rx[bj.i] * l), Y(Tk.zs[bj.i] + Tk.rz[bj.i] * l), 4, 0, 7); x.fill(); }
+    for (const j of Tk.jumps) { x.fillStyle = '#ff7a3c'; x.beginPath(); x.arc(X(Tk.xs[j]), Y(Tk.zs[j]), 4, 0, 7); x.fill(); }
+  }
+  playerCfg(slot = 1) {
+    const P = this.P, id = slot === 2 ? P.car2 : P.car, p = paintOf(id);
+    return { carId: id, color: p.c, stripe: p.s, upgrades: upgradesOf(id), name: slot === 2 ? 'P2' : (slot === 1 && this.params.kind === 'split' ? 'P1' : P.name) };
+  }
+  topbar(title, back = 'main') {
+    const P = this.P, L = level(), x0 = levelXp(L), x1 = levelXp(L + 1);
+    return `<div class="topbar">${back ? `<button class="back" data-act="back" data-back="${back}">←</button>` : ''}<h1>${title}</h1><div class="sp"></div>
+      <div class="chip lvl">LV ${L}<div class="xp"><i style="width:${clamp((P.xp - x0) / (x1 - x0) * 100, 0, 100)}%"></i></div></div>
+      <div class="chip cr">₵ <b>${fmtNum(P.credits)}</b></div></div>`;
+  }
+
+  // ── screen router ──
+  show(name, params = {}) {
+    this.screen = name; this.params = params; this.overlay = false;
+    this.ui.style.display = '';
+    const P = this.P;
+    if (name !== 'title' && !this.menuMusic) { music.play({ menu: true, bpm: 100, root: 45, scale: 'dorian', prog: 1, seed: 3 }); this.menuMusic = true; }
+    const carForView = name === 'garage' ? (params.view || (params.slot === 2 ? P.car2 : P.car)) : P.car;
+    this.showCar(carForView, paintOf(carForView));
+    this.offsetT = { main: .18, garage: 0, title: 0, career: .0, cup: 0, quick: .25 }[name] ?? 0;
+    const html = this['scr_' + name](params);
+    this.ui.innerHTML = html;
+    this.after && this.after(); this.after = null;
+    if (name === 'main') { const items = this.ui.querySelectorAll('.mm-item'); this.sel = clamp(this.sel, 0, items.length - 1); items[this.sel]?.classList.add('sel'); }
+  }
+  hide() { this.ui.innerHTML = ''; this.screen = null; this.menuMusic = false; this.overlay = false; }
+  startFromTitle() { initAudio(); this.app.applySettings(); sfx.click(); this.show('main'); }
+
+  scr_title() {
+    return `<div class="screen title" data-act="title"><div class="logo">APEX<span>ARCADE RACING</span><em>ULTIMATE</em></div>
+      <div class="press">${isTouchDevice() ? 'TAP' : 'PRESS ENTER OR CLICK'} TO START</div>
+      <div class="credit">Keyboard · Gamepad · Touch · Split-screen</div></div>`;
+  }
+
+  scr_main() {
+    const P = this.P, d = CARS.find(c => c.id === P.car);
+    const items = [
+      ['🏆', 'CAREER', 'Win four championship cups and become a legend', 'go:career'],
+      ['🏁', 'QUICK RACE', 'Race, Elimination or Power-ups on any track', 'go:quick:quick'],
+      ['⏱️', 'TIME TRIAL', 'Hot laps against your own ghost', 'go:quick:trial'],
+      ['🌀', 'DRIFT ATTACK', 'Chain drifts for a high score', 'go:quick:drift'],
+      ['🎮', 'SPLIT SCREEN', 'Two players, one screen', 'go:quick:split'],
+      ['🔧', 'GARAGE', 'Buy cars, upgrades and paint', 'go:garage'],
+      ['📊', 'RECORDS', 'Best laps, achievements and stats', 'go:records'],
+      ['⚙️', 'SETTINGS', 'Audio, graphics and controls', 'go:settings'],
+    ];
+    return `<div class="screen mainmenu">${this.topbar('<span style="color:#fff">APEX</span> ULTIMATE', null)}
+      <div class="mm-list">${items.map(i => `<button class="mm-item" data-act="${i[3]}"><span class="ic">${i[0]}</span><span><b>${i[1]}</b><small>${i[2]}</small></span></button>`).join('')}</div>
+      <div class="mm-car"><small>YOUR CAR</small><b>${d.n}</b><small>${KEY_HELP.solo.split(' · ').slice(0, 5).join(' · ')}</small></div></div>`;
+  }
+
+  // quick race / trial / drift / split setup
+  scr_quick(p) {
+    const P = this.P, q = P.quick, kind = p.kind || 'quick';
+    const titles = { quick: 'QUICK RACE', trial: 'TIME TRIAL', drift: 'DRIFT ATTACK', split: 'SPLIT SCREEN' };
+    const mode = kind === 'trial' ? 'trial' : kind === 'drift' ? 'drift' : q.mode;
+    const seg = (key, opts, cur) => `<div class="seg">${opts.map(([v, n]) => `<button class="${cur === v ? 'on' : ''}" data-act="set:${key}:${v}">${n}</button>`).join('')}</div>`;
+    const step = (label, key, v) => `<div class="row"><span>${label}</span><button class="stp" data-act="step:${key}:-1">−</button><b class="v">${v}</b><button class="stp" data-act="step:${key}:1">+</button></div>`;
+    if (!TRACKS[q.track]) q.track = 0;
+    const tr = TRACKS[q.track];
+    const best = P.best[tr.id + (q.reverse ? 'R' : 'F')];
+    let opts = '';
+    if (kind === 'quick' || kind === 'split') {
+      opts += `<h2>MODE</h2>${seg('mode', [['race', 'RACE'], ['elim', 'ELIMINATION'], ['items', 'POWER-UPS']], q.mode)}`;
+      opts += `<div class="desc">${{ race: 'Classic race to the flag.', elim: 'Every 30 seconds the last car is knocked out. Survive!', items: 'Grab ? boxes for missiles, oil, shields, shockwaves and turbos.' }[q.mode]}</div>`;
+      if (q.mode !== 'elim') opts += step('Laps', 'laps', q.laps);
+      opts += step(kind === 'split' ? 'AI rivals' : 'Rivals', 'bots', kind === 'split' ? Math.min(q.bots, 10) : Math.max(1, q.bots));
+      opts += `<h2 style="margin-top:12px">DIFFICULTY</h2>${seg('diff', DIFFICULTY.map((d, i) => [i, d.n.toUpperCase()]), q.diff)}`;
+      if (q.mode !== 'elim') opts += `<div class="row"><span>Fuel & tyres</span><button class="toggle ${q.wear ? 'on' : ''}" data-act="toggle:wear"></button><small>Wear + pit stops</small></div>`;
+    } else if (kind === 'drift') {
+      opts += `<div class="desc">Hold DRIFT through corners. Longer, faster, more sideways = more points. Chain drifts within 2.5s to grow the multiplier. Hitting a wall loses the current drift.</div>${step('Laps', 'laps', q.laps)}`;
+    } else {
+      opts += `<div class="desc">Unlimited laps on an empty track. Your best lap is saved as a ghost car to race against.<br>Record: <b>${fmtTime(best)}</b></div>`;
+    }
+    const space = THEMES[tr.theme].space;
+    opts += `<h2 style="margin-top:12px">WEATHER</h2><div class="wx">${WEATHERS.map(([v, n, d, bg]) => {
+      const off = space && (v === 'rain' || v === 'snow');
+      return `<button class="wxc ${q.weather === v ? 'on' : ''} ${off ? 'off' : ''}" style="--wbg:${bg}" data-act="${off ? 'deny' : 'set:weather:' + v}" title="${off ? 'No weather in space' : d}"><span class="wi">${WX_ICON[v]}</span><b>${n}</b><small>${off ? 'No air up here' : d}</small></button>`;
+    }).join('')}</div>`;
+    const carCard = slot => {
+      const id = slot === 2 ? P.car2 : P.car, d = CARS.find(c => c.id === id), pt = paintOf(id);
+      return `<div class="carcard"><img src="${this.thumb(id, pt.c, pt.s)}"><div style="flex:1"><small>${kind === 'split' ? 'PLAYER ' + slot : 'YOUR CAR'}</small><b>${d.n}</b></div><button class="btn ghost sm" data-act="garage:${slot}">CHANGE</button></div>`;
+    };
+    this.after = () => this.ui.querySelectorAll('.tc canvas').forEach(cv => this.drawTrack(cv, +cv.dataset.i, q.reverse));
+    return `<div class="screen">${this.topbar(titles[kind])}
+      <div class="cols">
+        <div class="panel glass"><h2>TRACK</h2><div class="tracks">${TRACKS.map((t, i) => { const open = trackOpen(t), Tk = this.trackFor(i, false); return `<div class="tc ${i === q.track ? 'on' : ''} ${open ? '' : 'locked'}" data-act="track:${i}"><canvas data-i="${i}" width="220" height="143"></canvas><span class="tag">${(Tk.L / 1000).toFixed(1)} KM</span>${Tk.forks.length ? `<span class="tag fk">⑂ ${Tk.forks.length}</span>` : ''}${open ? '' : `<span class="lockv">🔒<small>Top 3 in ${CUPS.find(c => c.id === t.lock).n}</small></span>`}<b>${t.n}</b><small>${t.theme.toUpperCase()}${t.gravity ? ' · LOW G' : ''}</small></div>`; }).join('')}</div>
+          <div class="row" style="margin-top:12px"><span>Reverse</span><button class="toggle ${q.reverse ? 'on' : ''}" data-act="toggle:reverse"></button><small>${tr.d}</small></div></div>
+        <div class="panel glass">${opts}<h2 style="margin-top:14px">CAR</h2>${carCard(1)}${kind === 'split' ? carCard(2) + `<div class="keys">${KEY_HELP.p1}<br>${KEY_HELP.p2}<br>${KEY_HELP.pad}</div>` : ''}
+          <div class="startbar">${trackOpen(tr) ? `<button class="btn big" data-act="start:${kind}" data-primary>START</button>` : `<button class="btn big" disabled>🔒 LOCKED</button>`}</div></div>
+      </div></div>`;
+  }
+
+  startTutorial() {
+    const cfg = { mode: 'tutorial', track: Math.max(0, TRACKS.findIndex(t => t.id === 'sakura')), reverse: false, laps: 1, bots: 0, diff: 0, weather: 'clear', wear: false, players: [this.playerCfg(1)] };
+    save(); this.app.startRace(cfg);
+  }
+
+  // hidden access panel (7 quick taps on the settings gear)
+  vault(msg = '') {
+    const full = isFull();
+    this.overlayHtml(`<div class="modal glass vault">${full
+      ? `<div class="vlk open"></div><div class="desc" style="text-align:center">Full access is active on this device.</div><div class="btns"><button class="btn ghost" data-act="vlock">LOCK AGAIN</button><button class="btn" data-act="vclose" data-back data-primary>CLOSE</button></div>`
+      : `<div class="vlk"></div><input id="vk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64" placeholder="••••••••"><div class="vmsg">${msg}</div><div class="btns"><button class="btn ghost" data-act="vclose" data-back>CANCEL</button><button class="btn" data-act="vgo" data-primary>OK</button></div>`}</div>`);
+    setTimeout(() => { const i = this.ui.querySelector('#vk'); if (i) { i.focus(); i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); this.vaultSubmit(); } else if (e.key === 'Escape') this.closeOverlay(); }; } }, 40);
+  }
+  async vaultSubmit() {
+    const P = this.P, inp = this.ui.querySelector('#vk'), msg = this.ui.querySelector('.vault .vmsg');
+    if (!inp || this.vBusy) return;
+    if (!calibAvailable()) { msg.textContent = 'Unavailable here'; return; }
+    const wait = Math.ceil(((P.vt || 0) - Date.now()) / 1000);
+    if (wait > 0) { msg.textContent = `Try again in ${wait}s`; sfx.deny(); return; }
+    this.vBusy = true; msg.textContent = '…';
+    const code = inp.value; inp.value = '';
+    const key = await tryCode(code);
+    this.vBusy = false;
+    if (key) {
+      P.cal = key; delete P.vf; delete P.vt; setFull(true);
+      if (!P.calBonus) { P.credits += 1000000; P.calBonus = true; }
+      saveNow(); this.closeOverlay(); sfx.levelUp();
+      this.app.globalToast('🔓', 'FULL GAME UNLOCKED', 'Every car, track and cup is open · ₵1,000,000 added');
+      this.show(this.screen, this.params);
+    } else {
+      P.vf = (P.vf || 0) + 1;
+      if (P.vf >= 3) P.vt = Date.now() + Math.min(3600, 15 * 2 ** (P.vf - 3)) * 1000;
+      saveNow(); sfx.deny();
+      const m = this.ui.querySelector('.vault'); if (m) { m.classList.remove('shake'); void m.offsetWidth; m.classList.add('shake'); }
+      msg.textContent = P.vf >= 3 ? `Locked for ${Math.min(3600, 15 * 2 ** (P.vf - 3))}s` : '✕';
+    }
+  }
+
+  startQuick(kind) {
+    const P = this.P, q = P.quick;
+    const mode = kind === 'trial' ? 'trial' : kind === 'drift' ? 'drift' : q.mode;
+    const players = [this.playerCfg(1)];
+    if (kind === 'split') players.push(this.playerCfg(2));
+    if (kind === 'split' && players[1].carId === players[0].carId && players[1].color === players[0].color) { players[1].color = '#2fa8ff'; }
+    const cfg = { mode, track: q.track, reverse: q.reverse, laps: mode === 'elim' ? Infinity : q.laps, bots: kind === 'split' ? Math.min(q.bots, 10) : Math.max(1, q.bots), diff: q.diff, weather: q.weather, wear: q.wear && (mode === 'race' || mode === 'items'), players };
+    save(); this.app.startRace(cfg);
+  }
+
+  // career
+  scr_career() {
+    const P = this.P;
+    const unlocked = cupOpen;
+    return `<div class="screen">${this.topbar('CAREER')}
+      <div class="desc" style="margin-top:10px">Finish a cup in the top 3 to unlock the next one. Points: ${POINTS.join(' · ')}</div>
+      <div class="cups">${CUPS.map(c => {
+        const best = P.cups[c.id], u = unlocked(c), prog = P.career && P.career.cup === c.id;
+        return `<div class="cup glass ${u ? '' : 'locked'}" style="border-color:${prog ? c.color : 'transparent'}" data-act="${u ? 'cup:' + c.id : 'deny'}">
+          ${best ? `<div class="medal">${['🥇', '🥈', '🥉'][best - 1] || '✔️'}</div>` : ''}
+          <div class="trophy">${TROPHY[c.id]}</div><b style="color:${c.color}">${c.n}</b><small>${c.d}</small>
+          <div class="desc">${DIFFICULTY[c.diff].n} AI · ${c.laps} laps · Prize ₵${fmtNum(c.prize)}${prog ? `<br><b style="color:${c.color}">IN PROGRESS · Race ${P.career.idx + 1}/${c.races.length}</b>` : ''}</div></div>`;
+      }).join('')}</div></div>`;
+  }
+  scr_cup(p) {
+    const P = this.P, cup = CUPS.find(c => c.id === p.id);
+    const C = P.career && P.career.cup === cup.id ? P.career : null;
+    const races = cup.races.map(([tid, rev], k) => {
+      const t = TRACKS.find(x => x.id === tid), done = C && k < C.idx, cur = C ? k === C.idx : k === 0;
+      let res = ''; if (done) { const r = C.results[k].find(x => x.name === P.name); res = r ? ordinal(r.pos) : ''; }
+      return `<div class="${done ? 'done' : ''} ${cur ? 'cur' : ''}"><b style="width:24px">${k + 1}</b><span style="flex:1">${t.n}${rev ? ' <small>(Reverse)</small>' : ''}</span><b>${res}</b></div>`;
+    }).join('');
+    let table = '';
+    if (C) {
+      const rows = Object.entries(C.pts).sort((a, b) => b[1] - a[1]);
+      const col = n => n === P.name ? paintOf(P.car).c : (C.roster.find(r => r.name === n) || {}).color || '#888';
+      table = `<h2 style="margin-top:14px">STANDINGS</h2><div class="standings">${rows.map(([n, pts], i) => `<div class="${n === P.name ? 'me' : ''}"><b>${i + 1}</b><u style="background:${col(n)}"></u><span>${n}</span><span></span><b>${pts}</b></div>`).join('')}</div>`;
+    }
+    return `<div class="screen">${this.topbar(cup.n, 'career')}
+      <div class="cols"><div class="panel glass"><h2>RACES</h2><div class="racelist">${races}</div>
+        <div class="desc">${DIFFICULTY[cup.diff].n} AI · ${cup.laps} laps per race${cup.laps >= 4 ? ' · fuel & tyre wear on' : ''}. Prize ₵${fmtNum(cup.prize)} for the cup winner (½ for 2nd, ¼ for 3rd).</div>${table}</div>
+      <div class="panel glass"><h2>YOUR CAR</h2>${(() => { const d = CARS.find(c => c.id === P.car), pt = paintOf(P.car); return `<div class="carcard"><img src="${this.thumb(P.car, pt.c, pt.s)}"><div style="flex:1"><b>${d.n}</b><small>${d.d}</small></div><button class="btn ghost sm" data-act="garage:1">CHANGE</button></div>`; })()}
+        <div class="startbar">${C ? `<button class="btn ghost" data-act="abandon:${cup.id}">ABANDON</button>` : ''}<button class="btn big" data-act="cuprace:${cup.id}" data-primary>${C ? 'START RACE ' + (C.idx + 1) : 'START CUP'}</button></div></div></div></div>`;
+  }
+  startCupRace(id) {
+    const P = this.P, cup = CUPS.find(c => c.id === id);
+    if (!P.career || P.career.cup !== id) {
+      const names = [...BOT_NAMES].sort(() => rnd() - .5).slice(0, 7), pool = CARS.filter(c => c.id !== P.car).sort(() => rnd() - .5);
+      const roster = names.map((n, k) => ({ name: n, carId: pool[k % pool.length].id, color: BOT_COLORS[k % BOT_COLORS.length], stripe: ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][k % 4] }));
+      P.career = { cup: id, idx: 0, pts: Object.fromEntries([[P.name, 0], ...roster.map(r => [r.name, 0])]), results: [], roster };
+    }
+    const C = P.career, [tid, rev] = cup.races[C.idx];
+    const cfg = { mode: 'race', track: TRACKS.findIndex(t => t.id === tid), reverse: !!rev, laps: cup.laps, bots: 7, diff: cup.diff, weather: 'auto', wear: cup.laps >= 4, players: [this.playerCfg(1)], cup: id, roster: C.roster };
+    saveNow(); this.app.startRace(cfg);
+  }
+
+  // garage
+  scr_garage(p) {
+    const P = this.P, slot = p.slot || 1, cur = slot === 2 ? P.car2 : P.car, view = p.view || cur;
+    const d = CARS.find(c => c.id === view), owned = owns(view), up = upgradesOf(view), pt = paintOf(view);
+    const list = CARS.map(c => {
+      const o = owns(c.id), pp = paintOf(c.id);
+      return `<div class="g-car ${c.id === view ? 'on' : ''} ${o ? '' : 'locked'}" data-act="gview:${c.id}"><img src="${this.thumb(c.id, pp.c, pp.s)}"><div><b>${c.n}</b><small>${o ? (c.id === cur ? '✔ SELECTED' : 'OWNED') : '₵ ' + fmtNum(c.price)}</small></div></div>`;
+    }).join('');
+    const statRow = (n, base, withUp, max) => `<div class="stat"><span>${n}</span><div class="bar"><i class="up" style="width:${clamp(withUp / max * 100, 4, 100)}%"></i><i style="width:${clamp(base / max * 100, 4, 100)}%"></i></div></div>`;
+    const stats = statRow('Top speed', d.vt, d.vt * (1 + .03 * up.engine), 82) + statRow('Accel', d.pw, d.pw * (1 + .055 * up.engine), 18.5) + statRow('Grip', d.gr, d.gr * (1 + .045 * up.tires), 1.75) + statRow('Aero', d.ds, d.ds, .0065) + statRow('Drift', d.dr, d.dr, 1.4) + statRow('Toughness', d.mass, d.mass * (1 + .12 * up.armor), 2);
+    const upg = owned ? UPGRADES.map(u => {
+      const l = up[u.id], cost = u.cost[l];
+      return `<div class="upg"><div><b>${u.n}</b> <div class="pips">${[0, 1, 2].map(k => `<i class="${k < l ? 'on' : ''}"></i>`).join('')}</div><small>${u.d}</small></div>${l < 3 ? `<button class="btn sm" data-act="upg:${view}:${u.id}" ${P.credits < cost ? 'disabled' : ''}>₵${fmtNum(cost)}</button>` : '<b style="color:var(--g)">MAX</b>'}</div>`;
+    }).join('') : '<div class="desc">Buy this car to upgrade and paint it.</div>';
+    const ed = this.paintEd || 'c';
+    const paint = owned ? `<div class="seg" style="margin-bottom:8px"><button class="${ed === 'c' ? 'on' : ''}" data-act="ped:c">BODY</button><button class="${ed === 's' ? 'on' : ''}" data-act="ped:s">STRIPE</button></div>
+      <div class="sw">${PAL.map(c => `<button style="background:${c}" class="${pt[ed].toLowerCase() === c ? 'on' : ''}" data-act="paint:${view}:${c}"></button>`).join('')}</div>
+      <div class="row"><span>Custom</span><input type="color" value="${pt[ed]}" data-paint="${view}"><button class="btn ghost sm" data-act="paintreset:${view}">RESET</button></div>` : '';
+    let action;
+    if (!owned) action = `<button class="btn big" data-act="buy:${view}" data-primary ${P.credits < d.price ? 'disabled' : ''}>BUY ₵${fmtNum(d.price)}</button>`;
+    else if (view !== cur) action = `<button class="btn big" data-act="pick:${view}:${slot}" data-primary>SELECT</button>`;
+    else action = `<button class="btn big ghost" data-act="back" data-primary data-back="${p.ret || 'main'}">✔ SELECTED</button>`;
+    return `<div class="screen garage">${this.topbar('GARAGE' + (slot === 2 ? ' · PLAYER 2' : ''), p.ret || 'main')}
+      <div class="g-cols"><div class="g-list">${list}</div>
+        <div class="g-center"><div class="nm">${d.n}</div><div class="ds">${d.d}</div><div class="act">${action}</div><small style="margin-top:8px">Drag to rotate</small></div>
+        <div class="g-side"><div class="panel glass"><h2>PERFORMANCE</h2>${stats}</div>
+          <div class="panel glass"><h2>UPGRADES</h2>${upg}</div>${owned ? `<div class="panel glass"><h2>PAINT</h2>${paint}</div>` : ''}</div></div></div>`;
+  }
+
+  scr_records() {
+    const P = this.P, tab = this.recTab || 'laps';
+    let body = '';
+    if (tab === 'laps') {
+      body = `<div class="standings">${TRACKS.map(t => `<div><b></b><u style="background:${THEMES[t.theme].sky[1]}"></u><span>${t.n}</span><span>${fmtTime(P.best[t.id + 'F'])}</span><b>${fmtTime(P.best[t.id + 'R'])} <small>rev</small></b></div>`).join('')}</div>`;
+    } else if (tab === 'ach') {
+      const n = ACHIEVEMENTS.filter(a => P.ach[a.id]).length;
+      body = `<div class="desc">${n} / ${ACHIEVEMENTS.length} unlocked</div><div class="ach">${ACHIEVEMENTS.map(a => `<div class="${P.ach[a.id] ? 'got' : ''}"><span class="ic">${ACH_ICON[a.id] || '🏆'}</span><div><b>${a.n}</b><small>${a.d}</small></div></div>`).join('')}</div>`;
+    } else {
+      const s = P.stats;
+      body = `<div class="standings">${[['Races', s.races], ['Wins', s.wins], ['Podiums', s.podiums], ['Missile hits', s.missileHits || 0], ['Best drift score', fmtNum(s.driftBest || 0)], ['Distance driven', (s.km || 0).toFixed(1) + ' km'], ['Level', level()], ['Cars owned', CARS.filter(c => owns(c.id)).length + ' / ' + CARS.length]].map(([k, v]) => `<div><b></b><span></span><span>${k}</span><span></span><b>${v}</b></div>`).join('')}</div>`;
+    }
+    return `<div class="screen">${this.topbar('RECORDS')}<div class="seg" style="max-width:480px;margin-top:12px">${[['laps', 'BEST LAPS'], ['ach', 'ACHIEVEMENTS'], ['stats', 'STATS']].map(([k, n]) => `<button class="${tab === k ? 'on' : ''}" data-act="rtab:${k}">${n}</button>`).join('')}</div>
+      <div class="panel glass" style="margin-top:12px;flex:1;max-width:900px">${body}</div></div>`;
+  }
+
+  settingsBody() {
+    const s = this.P.settings;
+    const slider = (k, n) => `<label class="row"><span>${n}</span><input type="range" min="0" max="1" step="0.01" value="${s[k]}" data-set="${k}"><b style="width:44px;text-align:right">${Math.round(s[k] * 100)}%</b></label>`;
+    const seg = (k, opts) => `<div class="seg">${opts.map(([v, n]) => `<button class="${s[k] === v ? 'on' : ''}" data-act="sset:${k}:${v}">${n}</button>`).join('')}</div>`;
+    return `<div class="settings" style="text-align:left">
+      <h2>AUDIO</h2>${slider('master', 'Master')}${slider('music', 'Music')}${slider('sfx', 'Effects')}${slider('engine', 'Engine')}
+      <h2 style="margin-top:14px">GRAPHICS</h2><div class="row"><span>Quality</span>${seg('quality', [['low', 'LOW'], ['medium', 'MEDIUM'], ['high', 'HIGH']])}</div>
+      <div class="row"><span>Show FPS</span><button class="toggle ${s.fps ? 'on' : ''}" data-act="stog:fps"></button></div>
+      <label class="row"><span>Screen shake</span><input type="range" min="0" max="1.5" step="0.05" value="${s.shake}" data-set="shake"><b style="width:44px;text-align:right">${Math.round(s.shake * 100)}%</b></label>
+      <h2 style="margin-top:14px">GAMEPLAY</h2><div class="row"><span>Speed units</span>${seg('units', [['kmh', 'KM/H'], ['mph', 'MPH']])}</div>
+      <div class="row"><span>Default camera</span>${seg('camera', [[0, 'CHASE'], [1, 'FAR'], [2, 'HOOD']])}</div>
+      <div class="row"><span>Steering assist</span><button class="toggle ${s.assist ? 'on' : ''}" data-act="stog:assist"></button><small>Extra grip for beginners</small></div>
+      <div class="row"><span>Touch controls</span>${seg('touch', [['auto', 'AUTO'], ['on', 'ON'], ['off', 'OFF']])}</div>
+      <div class="keys">${KEY_HELP.solo}<br>${KEY_HELP.pad}</div></div>`;
+  }
+  scr_settings() {
+    return `<div class="screen">${this.topbar('<span class="gear" data-act="gear"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.2 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" fill="currentColor"/></svg></span>SETTINGS')}
+      <div class="set-grid">
+        <div class="panel glass tut-card"><div class="tut-ic">🎓</div><div><b>Driving school</b><small>One guided lap of Sakura Park: accelerate, steer, brake, drift, nitro, split routes and resets. Takes about a minute.</small></div><button class="btn" data-act="tutorial">PLAY TUTORIAL</button></div>
+        <div class="panel glass" style="overflow:auto">${this.settingsBody()}
+        <div class="startbar" style="justify-content:space-between"><button class="btn ghost sm" data-act="wipe">RESET PROGRESS</button><button class="btn" data-act="back" data-back="main" data-primary>DONE</button></div></div></div></div>`;
+  }
+
+  // ── overlays ──
+  overlayHtml(inner) {
+    let o = this.ui.querySelector('.overlay');
+    if (!o) { o = document.createElement('div'); o.className = 'overlay'; this.ui.appendChild(o); }
+    o.innerHTML = inner; this.overlay = true; this.ui.style.display = '';
+    return o;
+  }
+  closeOverlay() { const o = this.ui.querySelector('.overlay'); if (o) o.remove(); this.overlay = false; }
+  overlayBlocking() { return this.overlay && this.ui.querySelector('.overlay .res'); }
+  pauseOverlay(settings = false) {
+    const r = this.app.race;
+    const t = TRACKS[r.cfg.track];
+    const extra = r.mode === 'trial' ? '<button class="btn ghost" data-act="endsession">END SESSION</button>' : '';
+    this.overlayHtml(`<div class="modal glass">${settings ? `<h1>SETTINGS</h1>${this.settingsBody()}<div class="btns"><button class="btn" data-act="pausemenu" data-back>BACK</button></div>` :
+      `<h1>PAUSED</h1><div>${t.n}${r.cfg.reverse ? ' (Reverse)' : ''} · ${{ race: 'Race', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[r.mode]}</div>
+      <div class="btns"><button class="btn" data-act="resume" data-back>RESUME</button><button class="btn ghost" data-act="restart">RESTART</button><button class="btn ghost" data-act="psettings">SETTINGS</button>${extra}<button class="btn ghost" data-act="quit">QUIT</button></div>
+      <div class="keys">${r.split ? KEY_HELP.p1 + '<br>' + KEY_HELP.p2 : KEY_HELP.solo}<br>${KEY_HELP.pad}</div>`}</div>`);
+  }
+  results(out) {
+    const { res, cfg } = out, P = this.P;
+    this.lastOut = out;
+    const me = res.rows.find(r => r.player === 0);
+    let title = 'RACE COMPLETE';
+    if (res.mode === 'trial') title = 'SESSION COMPLETE';
+    else if (res.mode === 'tutorial') title = '🎓 TUTORIAL COMPLETE';
+    else if (res.mode === 'drift') title = fmtNum(res.drift[0] || 0) + ' PTS';
+    else if (res.split) { const w = res.rows.find(r => r.player >= 0); title = (w.player === 0 ? 'PLAYER 1' : 'PLAYER 2') + ' WINS'; }
+    else if (me) title = me.pos === 1 ? '🏆 VICTORY!' : ordinal(me.pos) + ' PLACE';
+    const sub = `${TRACKS[res.track].n}${res.reverse ? ' (Reverse)' : ''} · ${{ race: 'Race', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[res.mode]}${res.newRecord ? ' · <b style="color:var(--y)">NEW RECORD</b>' : ''}`;
+    const rows = res.mode === 'trial' || res.mode === 'drift' || res.mode === 'tutorial' ? '' : `<div class="rtab"><div class="hd"><b>POS</b><u style="border:0"></u><span>DRIVER</span><span>TIME</span><span>BEST LAP</span></div>${res.rows.map(r => `<div class="${r.player >= 0 ? 'me' : ''}"><b>${r.pos}</b><u style="background:${r.color}"></u><span>${r.name} <small>${CARS.find(c => c.id === r.car).n}</small></span><span>${r.eliminated ? 'OUT' : r.time == null ? '—' : r.pos === 1 ? fmtTime(r.time) : '+' + (r.gap ?? 0).toFixed(2) + 's'}</span><span>${fmtTime(r.best)}</span></div>`).join('')}</div>`;
+    const trial = res.mode === 'trial' && me ? `<div class="rewards"><div><small>BEST LAP</small><b>${fmtTime(me.best)}</b></div><div><small>RECORD</small><b>${fmtTime(P.best[res.trackKey])}</b></div></div>` : '';
+    const rew = !res.split ? `<div class="rewards"><div><small>CREDITS</small><b>+₵${fmtNum(out.credits)}</b></div><div><small>XP</small><b>+${out.xp}</b></div><div><small>BANK</small><b>₵${fmtNum(P.credits)}</b></div></div><div class="desc" style="text-align:center">${out.lines.join(' · ')}</div>` : '';
+    let cup = '';
+    if (out.cupDone) {
+      const { cup: c, table, myPos, prize } = out.cupDone;
+      cup = `<h2 style="margin-top:14px;text-align:center">${c.n.toUpperCase()} FINAL STANDINGS</h2><div class="podium">${[1, 0, 2].map(i => table[i] ? `<div style="height:${[110, 80, 60][i]}px;background:${['#ffd23f', '#c9ced6', '#d08a4a'][i]};color:#111">${['🥇', '🥈', '🥉'][i]}<br>${table[i][0]}<br><small>${table[i][1]} pts</small></div>` : '').join('')}</div>
+        <div class="desc" style="text-align:center">${myPos <= 3 ? `You finished ${ordinal(myPos)}! Prize ₵${fmtNum(prize)}${myPos === 1 ? ' · Next cup unlocked!' : ''}` : `You finished ${ordinal(myPos)}. Top 3 is needed to unlock the next cup.`}</div>`;
+    }
+    const btns = res.mode === 'tutorial' ? `<button class="btn ghost" data-act="again">REPLAY TUTORIAL</button><button class="btn" data-act="go:quick:quick" data-primary>FIRST RACE →</button><button class="btn ghost" data-act="quitmain">MAIN MENU</button>` : cfg.cup
+      ? `<button class="btn big" data-act="${out.cupDone ? 'go:career' : 'cupnext:' + cfg.cup}" data-primary>CONTINUE</button>`
+      : `<button class="btn" data-act="again" data-primary>RACE AGAIN</button><button class="btn ghost" data-act="go:quick:${res.split ? 'split' : res.mode === 'trial' ? 'trial' : res.mode === 'drift' ? 'drift' : 'quick'}">CHANGE SETUP</button><button class="btn ghost" data-act="quitmain">MAIN MENU</button>`;
+    this.overlayHtml(`<div class="modal glass res"><h1>${title}</h1><div class="sub">${sub}</div>${trial}${rows}${rew}${cup}<div class="btns">${btns}</div></div>`);
+  }
+
+  // ── events ──
+  onInput(e) {
+    const t = e.target, P = this.P;
+    if (t.dataset.set) {
+      P.settings[t.dataset.set] = +t.value; const lab = t.parentElement.querySelector('b'); if (lab) lab.textContent = Math.round(t.value * 100) + '%';
+      this.app.applySettings();
+    }
+    if (t.dataset.paint) { const id = t.dataset.paint, ed = this.paintEd || 'c'; P.paint[id] = { ...paintOf(id), [ed]: t.value }; save(); this.showCar(id, paintOf(id)); }
+  }
+  onClick(e) {
+    const el = e.target.closest('[data-act]'); if (!el) return;
+    const [a, b, c] = el.dataset.act.split(':');
+    const P = this.P, q = P.quick, app = this.app;
+    const re = () => this.show(this.screen, this.params);
+    if (a !== 'deny') sfx.click();
+    switch (a) {
+      case 'title': this.startFromTitle(); break;
+      case 'back': sfx.back(); this.show(el.dataset.back || 'main', this.params.retParams || {}); break;
+      case 'go':
+        if (app.state === 'race') { this.closeOverlay(); app.quitRace(null); }
+        if (b === 'quick') this.show('quick', { kind: c }); else this.show(b);
+        break;
+      case 'deny': sfx.deny(); break;
+      case 'track': q.track = +b; if (q.weather !== 'auto' && THEMES[TRACKS[+b].theme].space && (q.weather === 'rain' || q.weather === 'snow')) q.weather = 'auto'; save(); re(); break;
+      case 'tutorial': this.startTutorial(); break;
+      case 'gear': {
+        const now = performance.now();
+        if (now - (this.gT || 0) > 1400) this.gN = 0;
+        this.gT = now; this.gN = (this.gN || 0) + 1;
+        el.classList.remove('spin'); void el.offsetWidth; el.classList.add('spin');
+        if (this.gN >= 7) { this.gN = 0; this.vault(); }
+        break;
+      }
+      case 'vgo': this.vaultSubmit(); break;
+      case 'vclose': this.closeOverlay(); break;
+      case 'vlock': delete P.cal; setFull(false); saveNow(); this.closeOverlay(); re(); break;
+      case 'set': q[b] = b === 'diff' ? +c : c; if (b === 'mode' && c === 'elim') q.bots = Math.max(q.bots, 5); save(); re(); break;
+      case 'step': {
+        const kind = this.params.kind;
+        if (b === 'laps') q.laps = clamp(q.laps + +c, 1, 20);
+        if (b === 'bots') q.bots = clamp(q.bots + +c, kind === 'split' ? 0 : 1, kind === 'split' ? 10 : 11);
+        save(); re(); break;
+      }
+      case 'toggle': q[b] = !q[b]; save(); re(); break;
+      case 'start': this.startQuick(b); break;
+      case 'garage': this.show('garage', { slot: +b, ret: this.screen, retParams: this.params }); break;
+      case 'gview': this.params.view = b; re(); break;
+      case 'buy': {
+        const d = CARS.find(x => x.id === b);
+        if (P.credits >= d.price && !owns(b)) { P.credits -= d.price; P.owned.push(b); sfx.buy(); if (P.owned.length === CARS.length) app.achieve('collector'); saveNow(); re(); } else sfx.deny();
+        break;
+      }
+      case 'pick': if (+c === 2) P.car2 = b; else P.car = b; save(); this.params.view = null; this.show(this.params.ret || 'main', this.params.retParams || {}); break;
+      case 'upg': {
+        const up = upgradesOf(b), u = UPGRADES.find(x => x.id === c), cost = u.cost[up[c]];
+        if (up[c] < 3 && P.credits >= cost) { P.credits -= cost; up[c]++; P.upgrades[b] = up; sfx.buy(); saveNow(); re(); } else sfx.deny();
+        break;
+      }
+      case 'ped': this.paintEd = b; re(); break;
+      case 'paint': { const ed = this.paintEd || 'c'; P.paint[b] = { ...paintOf(b), [ed]: c }; save(); this.thumbCache = {}; re(); break; }
+      case 'paintreset': delete P.paint[b]; save(); this.thumbCache = {}; re(); break;
+      case 'cup': this.show('cup', { id: b }); break;
+      case 'cuprace': this.startCupRace(b); break;
+      case 'cupnext': this.closeOverlay(); app.quitRace(); this.show('cup', { id: b }); break;
+      case 'abandon': P.career = null; saveNow(); re(); break;
+      case 'rtab': this.recTab = b; re(); break;
+      case 'sset': P.settings[b] = b === 'camera' ? +c : c; app.applySettings(); if (this.overlay) this.pauseOverlay(true); else re(); break;
+      case 'stog': P.settings[b] = !P.settings[b]; app.applySettings(); if (this.overlay) this.pauseOverlay(true); else re(); break;
+      case 'wipe': if (confirm('Reset ALL progress (credits, cars, records, achievements)? This cannot be undone.')) { resetProfile(); location.reload(); } break;
+      // pause / results
+      case 'resume': app.pause(false); break;
+      case 'psettings': this.pauseOverlay(true); break;
+      case 'pausemenu': this.pauseOverlay(false); break;
+      case 'restart': this.closeOverlay(); app.startRace(app.lastCfg); break;
+      case 'again': this.closeOverlay(); app.startRace(app.lastCfg); break;
+      case 'quit': this.closeOverlay(); app.quitRace(app.lastCfg.cup ? 'career' : 'main'); break;
+      case 'quitmain': this.closeOverlay(); app.quitRace('main'); break;
+      case 'endsession': this.closeOverlay(); app.race.paused = false; app.race.resultsShown = true; app.onRaceEnd(app.race.results()); break;
+    }
+  }
+}
