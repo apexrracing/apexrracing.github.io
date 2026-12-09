@@ -1,0 +1,15 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "location": "eur3"
+  },
+  "auth": {
+    "providers": {
+      "anonymous": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Apex Racing",
+        "supportEmail": "rocpromos2@gmail.com"
+      }
+    }
+  }
+}

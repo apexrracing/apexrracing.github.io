@@ -12,7 +12,8 @@ const DEFAULTS = () => ({
   paint: {},             // carId -> {c, s}
   car: 'gt',
   car2: 'hatch',
-  best: {},              // trackKey -> best lap seconds
+  best: {},              // trackKey -> best lap seconds (any mode)
+  ttBest: {},            // trackKey -> best time-trial lap (the one posted to the global leaderboard)
   ghosts: {},            // trackKey -> {t, car, c, s, f:[x,y,z,h,...]}
   cups: {},              // cupId -> best finishing position (1..)
   ach: {},               // achievement id -> timestamp
@@ -41,16 +42,20 @@ function load() {
     d.owned = d.owned.filter(id => ids.has(id));
     if (!ids.has(d.car)) d.car = 'gt';
     if (!ids.has(d.car2)) d.car2 = 'hatch';
+    // older saves: time-trial bests live in the ghosts
+    for (const [k, g] of Object.entries(d.ghosts || {})) if (g && g.t && (d.ttBest[k] == null || g.t < d.ttBest[k])) { d.ttBest[k] = g.t; (d.ttCar ||= {})[k] = { id: g.car, c: g.c }; }
     return d;
   } catch (e) { return DEFAULTS(); }
 }
 
-let pending = 0;
+let pending = 0, hook = null;
+export const onSaved = fn => { hook = fn; };
 export function save() {
+  data.rev = Date.now(); hook && hook();
   clearTimeout(pending);
   pending = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* storage full: drop ghosts */ data.ghosts = {}; } }, 50);
 }
-export function saveNow() { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { } }
+export function saveNow() { data.rev = Date.now(); hook && hook(); try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { } }
 export const profile = () => data;
 export function resetProfile() { data = DEFAULTS(); saveNow(); }
 

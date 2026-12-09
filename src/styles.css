@@ -471,3 +471,24 @@ input[type=range] { accent-color: var(--acc); width: 100%; }
 .h-spec button { width: 46px; height: 46px; border: 0; border-radius: 4px; background: rgba(10, 12, 20, .8); color: #fff; font: 800 30px/1 var(--disp); cursor: pointer; }
 .h-spec button:hover { background: var(--acc, #d8262f); }
 .h-spec.one button { visibility: hidden; }
+
+/* ── global leaderboard & cloud account ── */
+.lbname { margin: 6px 0 8px; }
+.lbrows div { padding: 4px 10px; font-size: 14px; grid-template-columns: 30px 12px 1fr auto auto; }
+.lbrows div > b:first-child { font-size: 15px; }
+.lbrows div > b:last-child { font: 700 15px var(--disp); font-variant-numeric: tabular-nums; }
+.lbrows span small { color: var(--ink3); margin-left: 4px; font-size: 12px; }
+.lbrows .gap { display: block; text-align: center; padding: 0; color: var(--ink3); border: 0; line-height: 1; }
+.lbmsg { padding: 14px 10px; text-align: center; color: var(--ink2); font-size: 14px; background: var(--card2); border: 1px dashed var(--ln2); border-radius: var(--rad); }
+.lbfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--ink2); margin-top: 6px; }
+.lbfoot .btn { padding: 2px 10px; min-width: 0; }
+.acct { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 8px 10px; font-size: 13px; color: var(--ink2); background: var(--card2); border: 1px solid var(--ln); border-radius: var(--rad); }
+.acct > div { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.acct small { display: block; margin-top: 2px; font-size: 12.5px; }
+.acct .err { color: #c62828; font-weight: 600; }
+.acct .btn { flex: none; white-space: nowrap; }
+.acct-card { display: flex; align-items: center; gap: 16px; flex: none; }
+.acct-card .tut-ic { font-size: 30px; width: 56px; height: 56px; display: grid; place-items: center; background: var(--sunk); border-radius: var(--rad); flex: none; }
+.acct-card .acct { flex: 1; margin: 0; background: transparent; border: 0; padding: 0; font-size: 15px; }
+.set-grid:has(.acct-card) { grid-template-rows: auto auto minmax(0, 1fr); }
+#lbres .of { font-size: 16px; color: var(--ink3); }

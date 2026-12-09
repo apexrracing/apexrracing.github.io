@@ -11,8 +11,10 @@ import { initAudio, sfx, music } from './audio.js';
 import { keyPressed, anyPadPressed, KEY_HELP, isTouchDevice } from './input.js';
 import { $, clamp, fmtTime, ordinal, fmtNum, rnd } from './utils.js';
 import { net, newCode, cleanCode, MAX_PLAYERS, CODE_LEN } from './net.js';
+import { cloud, validName, NAME_HELP, fetchBoard, lbCached, flushLeaderboard, signInGoogle, signOutCloud } from './cloud.js';
 
 const T = THREE;
+const esc = v => String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const PAL = ['#f2f2f2', '#b9bdc6', '#3a3d46', '#111111', '#d8262f', '#ff6b3d', '#f08c2b', '#ffd23f', '#c9d93a', '#3fb36b', '#17a2b8', '#2fa8ff', '#2f4fd8', '#7a2bd8', '#ff5fa2', '#8a5a32'];
 const TROPHY = { rookie: '🥉', pro: '🥈', expert: '🎖️', elite: '🥇', legend: '🏆' };
 const ACH_ICON = { first_win: '🏁', podium5: '🥇', cup_rookie: '🥉', cup_pro: '🥈', cup_elite: '🥇', cup_legend: '🏆', drift3: '🌀', drift50k: '👑', air: '🛫', moonshot: '🌙', cup_expert: '🎖️', shortcut: '⑂', flawless: '✨', comeback: '🔥', missile5: '🚀', eliminator: '⚔️', ghostbuster: '👻', collector: '🚗', insane_win: '😈', split: '🎮' };
@@ -286,7 +288,7 @@ export class Menu {
     } else if (kind === 'drift') {
       opts += `<div class="desc">Hold DRIFT through corners. Longer, faster, more sideways = more points. Chain drifts within 2.5s to grow the multiplier. Hitting a wall loses the current drift.</div>${step('Laps', 'laps', q.laps)}`;
     } else {
-      opts += `<div class="desc">Unlimited laps on an empty track. Your best lap is saved as a ghost car to race against.<br>Record: <b>${fmtTime(best)}</b></div>`;
+      opts += `<div class="desc">Unlimited laps on an empty track. Your best lap is saved as a ghost car and posted to the global leaderboard.</div>${this.leaderboard(tr.id + 'F')}`;
     }
     const space = THEMES[tr.theme].space;
     opts += `<h2 style="margin-top:12px">WEATHER</h2><div class="wx">${WEATHERS.map(([v, n, d, bg]) => {
@@ -320,17 +322,54 @@ export class Menu {
       </div></div>`;
   }
 
+  // global time-trial leaderboard for one track (top 10 + your own row)
+  leaderboard(key) {
+    const P = this.P, mine = (P.ttBest || {})[key];
+    const nameRow = `<div class="row lbname"><span>Your name</span><input id="onick" class="oinput" maxlength="10" spellcheck="false" autocomplete="off" value="${this.nick()}"></div>`;
+    let body;
+    if (!cloud.enabled) body = `<div class="lbmsg">Global leaderboard unavailable.</div>`;
+    else {
+      const b = lbCached(key);
+      if (!b || Date.now() - b.at > 30000) fetchBoard(key);
+      const row = (r, rank) => { const d = CARS.find(c => c.id === r.car); return `<div class="${r.uid === cloud.user?.uid ? 'me' : ''}"><b>${rank}</b><u style="background:${/^#[0-9a-f]{3,8}$/i.test(r.c) ? r.c : '#888'}"></u><span>${esc(r.name)}${d ? ` <small>${d.n}</small>` : ''}</span><span></span><b>${fmtTime(r.t)}</b></div>`; };
+      if (!b) body = `<div class="lbmsg">${cloud.error || 'Loading times…'}</div>`;
+      else if (!b.rows.length) body = `<div class="lbmsg">No times yet. Set the first one!</div>`;
+      else body = `<div class="standings lbrows">${b.rows.map((r, i) => row(r, i + 1)).join('')}${b.me && b.rank > 10 ? `<div class="gap">⋯</div>${row(b.me, b.rank)}` : ''}</div>`;
+      body += `<div class="lbfoot"><span>${b ? `${fmtNum(b.total)} driver${b.total === 1 ? '' : 's'}` : ''}${mine != null ? ` · Your best <b>${fmtTime(mine)}</b>` : ''}</span><button class="btn ghost sm" data-act="lbrefresh:${key}">↻</button></div>`;
+    }
+    return `<h2 style="margin-top:12px">GLOBAL LEADERBOARD</h2>${nameRow}${body}${this.accountLine()}`;
+  }
+  accountLine(full = false) {
+    if (!cloud.enabled) return '';
+    const u = cloud.user;
+    const msg = cloud.error ? `<span class="err">${esc(cloud.error)}</span>` : u && u.google ? `☁ Synced as <b>${esc(u.name || u.email || 'Google user')}</b>` : '💾 Progress is saved on this computer only.';
+    const btn = cloud.busy ? '<button class="btn ghost sm" disabled>…</button>' : u && u.google ? `<button class="btn ghost sm" data-act="gsignout">SIGN OUT</button>` : `<button class="btn sm" data-act="gsignin">${full ? 'SIGN IN WITH GOOGLE' : 'SAVE WITH GOOGLE'}</button>`;
+    return `<div class="acct"><div>${msg}${full && !(u && u.google) ? '<small>Sign in with Google to keep your cars, credits and records on any computer.</small>' : ''}</div>${btn}</div>`;
+  }
+  // results screen: fill in the global rank once the lap has been posted
+  cloudChanged() {
+    const el = this.ui.querySelector('#lbres'); if (!el) return;
+    const b = lbCached(el.dataset.key);
+    if (b && b.rank) el.innerHTML = `<small>GLOBAL RANK</small><b>#${b.rank}<span class="of"> / ${fmtNum(b.total)}</span></b>`;
+  }
+
   // ── 06 · online: private lobbies ──
   nick() {
     const P = this.P;
-    if (!P.nick) { P.nick = (P.name && P.name !== 'YOU' ? P.name : 'Driver' + (10 + Math.floor(rnd() * 90))).slice(0, 16); save(); }
+    if (!validName(P.nick)) {
+      const fix = String(P.nick || (P.name !== 'YOU' ? P.name : '') || '').replace(/[^A-Za-z0-9À-ÿ _.\-]/g, '').trim().slice(0, 10).trim();
+      P.nick = validName(fix) ? fix : 'Driver' + (10 + Math.floor(rnd() * 90)); save();
+    }
     return P.nick;
   }
   netInfo() { const c = this.playerCfg(1); return { name: this.nick(), car: { carId: c.carId, color: c.color, stripe: c.stripe, upgrades: c.upgrades } }; }
   nickChanged() {
     const i = this.ui.querySelector('#onick'); if (!i) return;
-    const v = i.value.replace(/[<>&"']/g, '').trim().slice(0, 16);
-    if (v) { this.P.nick = v; save(); }
+    const v = i.value.replace(/\s+/g, ' ').trim();
+    if (v !== this.P.nick) {
+      if (validName(v)) { this.P.nick = v; save(); flushLeaderboard(true); }
+      else this.app.globalToast('✎', 'NAME NOT SAVED', NAME_HELP);
+    }
     i.value = this.P.nick;
     if (net.status === 'lobby') net.setInfo(this.netInfo());
   }
@@ -403,7 +442,7 @@ export class Menu {
     const myCar = (() => { const d = CARS.find(c => c.id === P.car), pt = paintOf(P.car); return `<div class="carcard"><img src="${this.thumb(P.car, pt.c, pt.s)}"><div style="flex:1"><small>YOUR CAR</small><b>${d.n}</b></div><button class="btn ghost sm" data-act="garage:1">CHANGE</button></div>`; })();
     // keep the lobby in step with a car picked in the garage
     if (st === 'lobby') { const info = this.netInfo(); if (JSON.stringify(info) !== JSON.stringify(net.info)) setTimeout(() => net.setInfo(info), 0); }
-    const nickRow = `<div class="row"><span>Your name</span><input id="onick" class="oinput" maxlength="16" spellcheck="false" autocomplete="off" value="${this.nick()}"></div>`;
+    const nickRow = `<div class="row"><span>Your name</span><input id="onick" class="oinput" maxlength="10" spellcheck="false" autocomplete="off" value="${this.nick()}"></div>`;
     if (st !== 'lobby' && st !== 'connecting') {
       const err = st === 'error' ? net.error : this.oMsg || '';
       return `<div class="screen online">${this.topbar('ONLINE <span class="thin">06</span>')}
@@ -658,6 +697,7 @@ export class Menu {
   scr_settings() {
     return `<div class="screen">${this.topbar('<span class="gear" data-act="gear"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.2 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" fill="currentColor"/></svg></span>SETTINGS')}
       <div class="set-grid">
+        ${cloud.enabled ? `<div class="panel glass acct-card"><div class="tut-ic">☁</div>${this.accountLine(true)}</div>` : ''}
         <div class="panel glass tut-card"><div class="tut-ic">🎓</div><div><b>Driving school</b><small>One guided lap of Sakura Park: accelerate, steer, brake, drift, nitro, split routes and resets. Takes about a minute.</small></div><button class="btn" data-act="tutorial">PLAY TUTORIAL</button></div>
         <div class="panel glass" style="overflow:auto">${this.settingsBody()}
         <div class="startbar" style="justify-content:space-between"><button class="btn ghost sm" data-act="wipe">RESET PROGRESS</button><button class="btn" data-act="back" data-back="main" data-primary>DONE</button></div></div></div></div>`;
@@ -696,7 +736,8 @@ export class Menu {
     else if (me) title = me.pos === 1 ? '🏆 VICTORY!' : ordinal(me.pos) + ' PLACE';
     const sub = `${TRACKS[res.track].n} · ${res.online ? 'Online · ' : ''}${{ race: 'Race', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[res.mode]}${res.newRecord ? ' · <b style="color:var(--y)">NEW RECORD</b>' : ''}`;
     const rows = res.mode === 'trial' || res.mode === 'drift' || res.mode === 'tutorial' ? '' : `<div class="rtab"><div class="hd"><b>POS</b><u style="border:0"></u><span>DRIVER</span><span>TIME</span><span>BEST LAP</span></div>${res.rows.map(r => `<div class="${r.player >= 0 ? 'me' : ''}"><b>${r.pos}</b><u style="background:${r.color}"></u><span>${r.name} <small>${CARS.find(c => c.id === r.car).n}</small></span><span>${r.eliminated ? 'OUT' : r.time == null ? '—' : r.pos === 1 ? fmtTime(r.time) : '+' + (r.gap ?? 0).toFixed(2) + 's'}</span><span>${fmtTime(r.best)}</span></div>`).join('')}</div>`;
-    const trial = res.mode === 'trial' && me ? `<div class="rewards"><div><small>BEST LAP</small><b>${fmtTime(me.best)}</b></div><div><small>RECORD</small><b>${fmtTime(P.best[res.trackKey])}</b></div></div>` : '';
+    const trial = res.mode === 'trial' && me ? `<div class="rewards"><div><small>BEST LAP</small><b>${fmtTime(me.best)}</b></div><div><small>RECORD</small><b>${fmtTime((P.ttBest || {})[res.trackKey] ?? P.best[res.trackKey])}</b></div>${cloud.enabled ? `<div id="lbres" data-key="${res.trackKey}"><small>GLOBAL RANK</small><b>—</b></div>` : ''}</div>` : '';
+    if (res.mode === 'trial' && cloud.enabled) { flushLeaderboard().then(() => fetchBoard(res.trackKey, true)).then(() => this.cloudChanged()); setTimeout(() => this.cloudChanged(), 0); }
     const rew = !res.split ? `<div class="rewards"><div><small>CREDITS</small><b>+₵${fmtNum(out.credits)}</b></div><div><small>XP</small><b>+${out.xp}</b></div><div><small>BANK</small><b>₵${fmtNum(P.credits)}</b></div></div><div class="desc" style="text-align:center">${out.lines.join(' · ')}</div>` : '';
     let cup = '';
     if (out.cupDone) {
@@ -806,6 +847,11 @@ export class Menu {
       case 'otog': net.setSettings({ [b]: !net.settings[b] }); break;
       case 'olobby': this.closeOverlay(); app.quitRace(null); this.show('online'); break;
       case 'oquit': this.closeOverlay(); app.quitRace(null); this.show('online'); break;
+      case 'gsignin': signInGoogle(); break;
+      case 'gsignout':
+        if (confirm('Sign out? Your progress stays saved in your Google account and this computer goes back to a fresh profile.')) signOutCloud().then(() => { resetProfile(); location.reload(); });
+        break;
+      case 'lbrefresh': fetchBoard(b, true); break;
       case 'endsession': this.closeOverlay(); app.race.paused = false; app.race.resultsShown = true; app.onRaceEnd(app.race.results()); break;
     }
   }

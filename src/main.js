@@ -8,6 +8,7 @@ import { initAudio, setVolumes, suspendAudio, sfx, music } from './audio.js';
 import { Race } from './race.js';
 import { Menu } from './menu.js';
 import { net } from './net.js';
+import { initCloud, cloud } from './cloud.js';
 import { $, clamp, fmtTime, ordinal, fmtNum, rnd } from './utils.js';
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, powerPreference: 'high-performance' });
@@ -223,5 +224,8 @@ addEventListener('beforeunload', () => net.close(true));
 initInput();
 app.applySettings();
 menu.show('title');
+initCloud();
+// refresh the screen when leaderboard data or the account changes (menus only, never mid-race)
+cloud.on(() => { if (app.state !== 'race' && menu.screen && !menu.overlay && (menu.screen === 'settings' || (menu.screen === 'quick' && menu.params.kind === 'trial'))) menu.show(menu.screen, menu.params); else menu.cloudChanged?.(); });
 checkKey(P.cal).then(ok => { setFull(ok); if (!ok && P.cal) { delete P.cal; save(); } if (ok && menu.screen && menu.screen !== 'title') menu.show(menu.screen, menu.params); });
 requestAnimationFrame(loop);

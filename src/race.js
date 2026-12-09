@@ -17,6 +17,7 @@ import { EngineSound, sfx, music } from './audio.js';
 import { readControls } from './input.js';
 import { safeName, safeCar } from './net.js';
 import { ghostify, buildCar } from './carModels.js';
+import { recordTrialLap } from './cloud.js';
 import { clamp, wrapAngle, rnd, damp, ordinal, fmtTime, hashStr } from './utils.js';
 
 const T = THREE;
@@ -580,7 +581,12 @@ export class Race {
         const gb = this.app.profile.best[this.trackKey()];
         if (this.mode !== 'drift' && this.mode !== 'tutorial' && (gb == null || t < gb)) { this.app.profile.best[this.trackKey()] = t; this.newRecord = true; this.notify(c, 'NEW TRACK RECORD  ' + fmtTime(t), 'gold'); sfx.bestLap(); }
         else if (isBest && c.lap > 1) this.notify(c, 'FASTEST LAP  ' + fmtTime(t), 'good');
-        if (this.mode === 'trial') this.ghostLap(c, t);
+        if (this.mode === 'trial') {
+          this.ghostLap(c, t);
+          // global leaderboard: only clean solo time-trial laps that are physically possible
+          const p0 = this.cfg.players[0];
+          if (!this.cfg.online && t > this.track.L / 200) recordTrialLap(this.trackKey(), +t.toFixed(3), { id: p0.carId, c: p0.color });
+        }
       }
     }
     c.lap++; c.lapStart = this.time;
