@@ -414,14 +414,18 @@ export class Menu {
           <div class="panel glass"><h2>JOIN A LOBBY</h2>
             <div class="desc">Type the code the host gave you.</div>
             <input id="ocode" class="oinput ocode" maxlength="${CODE_LEN}" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABC234" value="${cleanCode(p.code)}">
-            ${err ? `<div class="omsg">${err}</div>` : ''}
+            ${err ? `<div class="omsg">${err}</div>${st === 'error' && net.lastDiag ? `<div class="odiag">${net.lastDiag}</div>` : ''}` : ''}
             <div class="startbar"><button class="btn big" data-act="ojoin">JOIN</button></div></div>
         </div></div>`;
     }
     if (st === 'connecting') {
+      // refresh once a second so the server count and timer stay live
+      clearTimeout(this.oTick); this.oTick = setTimeout(() => { if (this.screen === 'online' && net.status === 'connecting' && !this.overlay) this.show('online', this.params); }, 1000);
+      const secs = Math.round((Date.now() - ((net.diag && net.diag.t0) || Date.now())) / 1000), up = net.relaysUp();
+      const phase = up === 0 ? 'Reaching the matchmaking servers…' : net.diag && net.diag.p2pFailed ? 'Lobby found — the direct connection is struggling, still trying…' : 'Looking for the lobby and connecting to the host…';
       return `<div class="screen online">${this.topbar('ONLINE <span class="thin">06</span>')}
-        <div class="cols"><div class="panel glass"><h2>JOINING ${net.code}</h2><div class="desc">Looking for the lobby and connecting to the host… This can take up to 20 seconds.</div>
-          <div class="ospin"></div><div class="startbar"><button class="btn ghost" data-act="ocancel">CANCEL</button></div></div></div></div>`;
+        <div class="cols"><div class="panel glass"><h2>JOINING ${net.code}</h2><div class="desc">${phase} This can take up to 40 seconds. <b>${secs}s</b></div>
+          <div class="ospin"></div><div class="odiag">${net.diagLine()}</div><div class="startbar"><button class="btn ghost" data-act="ocancel">CANCEL</button></div></div></div></div>`;
     }
     // in a lobby
     const S = net.settings || {}, host = net.isHost, tr = TRACKS[S.track] || TRACKS[0];
@@ -457,7 +461,8 @@ export class Menu {
           <div class="startbar" style="justify-content:center;margin-top:6px"><button class="btn ghost sm" data-act="ocopy">COPY CODE</button><button class="btn ghost sm" data-act="olink">COPY INVITE LINK</button></div>
           <h2 style="margin-top:12px">PLAYERS ${net.players.length} / ${MAX_PLAYERS}</h2><div class="oplayers">${players}</div>
           ${nickRow}${myCar}
-          <div class="startbar"><button class="btn ghost" data-act="oleave">LEAVE</button>${start}</div></div>
+          <div class="startbar"><button class="btn ghost" data-act="oleave">LEAVE</button>${start}</div>
+          <div class="odiag">${net.diagLine()}</div></div>
       </div></div>`;
   }
 

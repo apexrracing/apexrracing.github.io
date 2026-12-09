@@ -1,7 +1,7 @@
 // Online multiplayer: private lobbies over peer-to-peer WebRTC (Trystero, Nostr signalling).
 // No game server: the lobby creator is the host. The host owns the lobby state, the race
 // settings and the AI bots; every player simulates their own car and streams its state.
-import { joinRoom } from 'trystero';
+import { joinRoom, getRelaySockets } from 'trystero';
 
 const APP_ID = 'rocrubio/apex-arcade-racing/online-v1';
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0, 1: easy to read out loud
@@ -25,8 +25,18 @@ const safePlayer = p => ({ id: String(p.id), name: safeName(p.name), car: safeCa
 // A dropped WebRTC link often comes back by itself (Wi-Fi blip, a busy PC while a track
 // loads…). Trystero reconnects automatically, so only give up on a player after this long.
 const GRACE_MS = 25000;
-// Public STUN servers only (Trystero's defaults). The old free "openrelay" TURN service is
-// shut down — its hostname now resolves to a black-hole address — so it is not used.
+// Matchmaking ("signalling") relays: public Nostr relays that pass the short-lived events
+// Trystero uses. Trystero's default pick for our app id included two that drop them
+// (relay.nostr.net, relay.wavlake.com), so the list is chosen by hand — all checked to
+// deliver. Both players must share at least one working relay, so several are used.
+const RELAYS = [
+  'wss://relay.primal.net', 'wss://nostr.hifish.org', 'wss://relay.snort.social', 'wss://no.str.cr',
+  'wss://nostr.data.haus', 'wss://relay.angor.io', 'wss://relay.nostrhub.fr', 'wss://nostr-01.yakihonne.com',
+];
+// TURN relay for players whose networks block direct connections (strict routers, mobile
+// data, school/work Wi-Fi). No free public TURN works without an account any more, so this
+// is empty until one is configured: { urls: [...], username, credential }.
+const TURN = [];
 
 export class NetLobby {
   constructor() {
@@ -44,9 +54,11 @@ export class NetLobby {
 
   async open(code, asHost, info, settings) {
     this.close(true);
-    this.code = code; this.isHost = asHost; this.status = 'connecting'; this.error = '';
+    this.code = code; this.isHost = asHost; this.status = 'connecting'; this.error = ''; this.lastErr = ''; this.lastDiag = '';
+    this.diag = { t0: Date.now(), p2pFailed: 0, relayFailed: 0 };
+    this.checkClock();
     this.info = info; // { name, car: { carId, color, stripe, upgrades } }
-    const room = this.room = joinRoom({ appId: APP_ID, password: 'apex:' + code, identity: 'none', maxUsers: MAX_PLAYERS }, 'lobby-' + code);
+    const room = this.room = joinRoom({ appId: APP_ID, password: 'apex:' + code, identity: 'none', maxUsers: MAX_PLAYERS, relayConfig: { urls: RELAYS }, ...(TURN.length ? { turnConfig: TURN } : {}) }, 'lobby-' + code);
     const act = n => room.makeAction(n);
     this.a = { lobby: act('lobby'), hello: act('hello'), full: act('full'), start: act('start'), st: act('st'), ev: act('ev'), ping: act('ping'), pong: act('pong'), bye: act('bye') };
     const self = await room.getSelf();
@@ -55,7 +67,9 @@ export class NetLobby {
 
     room.onError(err => {
       console.warn('[net]', err.code, err.message);
-      if (err.code !== 'room-full') this.lastErr = err.code + (err.message ? ': ' + err.message : '');
+      if (err.code !== 'room-full') this.lastErr = err.code;
+      if (err.code === 'peer-connect-failed') this.diag.p2pFailed++;
+      if (err.code === 'relay-failed') this.diag.relayFailed++;
       if (err.code === 'room-full' && this.status === 'connecting') this.fail('That lobby is full (6/6).');
     });
     room.onPeerJoin(({ peerId }) => { if (this.status !== 'closed' && this.status !== 'error') { this.peerBack(peerId); this.sendHello(peerId); } });
@@ -84,11 +98,36 @@ export class NetLobby {
     } else {
       this.emit('update');
       // no host answered → the code is wrong or the lobby is gone
-      this.timers.push(setTimeout(() => { if (this.status === 'connecting') this.fail('No lobby found with code ' + code + '. Check the code and that the host is still in the lobby.'); }, 25000));
+      this.timers.push(setTimeout(() => { if (this.status === 'connecting') this.fail(this.joinFailReason()); }, 40000));
     }
   }
 
-  fail(msg) { this.error = msg; this.close(true); this.status = 'error'; this.emit('update'); }
+  // ── diagnostics: say *why* a connection failed, in words a player can act on ──
+  relaysUp() {
+    try { const socks = Object.values(getRelaySockets() || {}); return socks.filter(w => w && w.readyState === 1).length; } catch { return -1; }
+  }
+  async checkClock() {
+    // Nostr matchmaking ignores messages more than ~60 s old, so a PC clock that is far off
+    // makes players invisible to each other. Compare with the web server's clock.
+    try {
+      const t0 = Date.now(), r = await fetch(location.href.split('#')[0], { method: 'HEAD', cache: 'no-store' }), t1 = Date.now();
+      const srv = Date.parse(r.headers.get('date'));
+      if (srv && this.diag) this.diag.skew = Math.round((srv - (t0 + t1) / 2) / 1000);
+    } catch {}
+  }
+  diagLine() {
+    const d = this.diag || {}, up = this.relaysUp();
+    return [`servers ${up < 0 ? '?' : up}/${RELAYS.length}`, d.skew != null ? `clock ${d.skew > 0 ? '+' : ''}${d.skew}s` : '', d.p2pFailed ? `p2p-fail ${d.p2pFailed}` : '', d.relayFailed ? `relay-fail ${d.relayFailed}` : '', TURN.length ? 'turn' : 'no-turn', this.lastErr && !/peer-connect|relay-failed/.test(this.lastErr) ? this.lastErr : ''].filter(Boolean).join(' · ');
+  }
+  joinFailReason() {
+    const d = this.diag || {}, up = this.relaysUp();
+    if (d.skew != null && Math.abs(d.skew) > 45) return `Your computer's clock is ${Math.abs(d.skew)} seconds ${d.skew > 0 ? 'behind' : 'ahead'}, so the matchmaking servers ignore you. Fix it in Windows Settings → Time & language → Date & time → "Sync now", then try again.`;
+    if (up === 0) return "Couldn't reach any matchmaking server. Your network, firewall, antivirus or an ad-blocker is blocking them — try another network or disable the blocker for this page.";
+    if (d.p2pFailed) return 'The lobby was found, but your network and the host’s don’t allow a direct connection between your computers (strict router, mobile data or school/work Wi-Fi). Try a different network on one side, e.g. a phone hotspot.';
+    return `No lobby found with code ${this.code}. Check the code, and that the host still has the lobby open.`;
+  }
+
+  fail(msg) { this.error = msg; this.lastDiag = this.diagLine(); this.close(true); this.status = 'error'; this.emit('update'); }
 
   close(silent) {
     for (const t of this.timers) clearTimeout(t); this.timers = [];
@@ -171,7 +210,8 @@ export class NetLobby {
     const t = this.lost.get(peerId); if (t) { clearTimeout(t); this.lost.delete(peerId); }
     this.raceHandlers?.left(peerId, timedOut);
     if (!this.isHost && peerId === this.hostId) {
-      this.error = timedOut ? 'Lost the connection to the host.' + (this.lastErr ? ' (' + this.lastErr + ')' : '') : 'The host closed the lobby.';
+      this.error = timedOut ? 'Lost the connection to the host and it did not come back within 25 seconds.' : 'The host closed the lobby.';
+      this.lastDiag = timedOut ? this.diagLine() : '';
       this.close(true); this.status = 'error'; this.emit('hostgone', { timedOut }); this.emit('update'); return;
     }
     if (this.isHost) {

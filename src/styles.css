@@ -462,3 +462,4 @@ input[type=range] { accent-color: var(--acc); width: 100%; }
 .online .seg button[disabled], .online .toggle[disabled] { cursor: default; }
 @media (max-width: 760px) { .ocodebig i { font-size: 34px; width: 34px; } .ocode { font-size: 34px; letter-spacing: 8px; } }
 .otag.away { background: #c2261d; }
+.odiag { margin-top: 8px; font: 11px/1.4 ui-monospace, Consolas, monospace; opacity: .55; letter-spacing: .02em; user-select: text; }
