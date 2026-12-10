@@ -2,6 +2,7 @@
 // overtake around slower cars, pit when worn, use nitro on straights.
 import { speedProfile } from './track.js';
 import { clamp, wrapAngle, rnd } from './utils.js';
+import { PHYS } from './config.js';
 
 export class AIDriver {
   constructor(car, track, diff, skill = 1) {
@@ -24,7 +25,7 @@ export class AIDriver {
     const sp = c.sp;
     // pit decision (taken while on the back half of the lap)
     if (race.wear && !this.wantPit && c.lap >= 1 && c.lap < race.laps && c.li > N * .6 &&
-      (c.fuel < 24 || c.tire < 30 || c.hp < 38)) this.wantPit = true;
+      (c.fuel < T.L * (100 / PHYS.FUEL_RANGE) * 1.1 + 6 || c.tire < 30 || c.hp < 38)) this.wantPit = true;
     if (this.wantPit && c.inPit && c.fuel > 97 && c.tire > 97 && c.hp > 95) this.wantPit = false;
     if (this.wantPit && c.li > T.pit.out && c.li < N * .5) this.wantPit = false;
 

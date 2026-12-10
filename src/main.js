@@ -1,9 +1,8 @@
 // Entry point: renderer, main loop, app state machine, rewards & achievements.
 import * as THREE from 'three';
-import { CARS, TRACKS, CUPS, POINTS, DIFFICULTY, ACHIEVEMENTS, BOT_NAMES, BOT_COLORS } from './config.js';
-import { profile, save, saveNow, level, upgradesOf, paintOf, unlock, setFull } from './save.js';
-import { checkKey } from './calib.js';
-import { initInput, pollInput, endFrame, pausePressed, isTouchDevice, setupTouch, resetTouch, keyPressed, KEY_HELP } from './input.js';
+import { CARS, TRACKS, CUPS, POINTS, DIFFICULTY, ACHIEVEMENTS, BOT_COLORS, levelReward } from './config.js';
+import { profile, save, saveNow, level, upgradesOf, paintOf, unlock, payLevels } from './save.js';
+import { initInput, pollInput, endFrame, pausePressed, isTouchDevice, setupTouch, resetTouch, touchMap, keyPressed, KEY_HELP } from './input.js';
 import { initAudio, setVolumes, suspendAudio, sfx, music } from './audio.js';
 import { Race } from './race.js';
 import { Menu } from './menu.js';
@@ -20,7 +19,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const P = profile();
 const app = {
-  renderer, profile: P, settings: P.settings, hudRoot: $('hudRoot'), state: 'title', race: null, net,
+  renderer, profile: P, get settings() { return P.settings; }, hudRoot: $('hudRoot'), state: 'title', race: null, net,
   save, saveNow,
   achieve(id) {
     unlock(id, () => {
@@ -96,6 +95,9 @@ function ensurePauseButton() {
   let b = document.querySelector('.touch-pause');
   if (!app.touch) { if (b) b.remove(); return; }
   if (!b) { b = document.createElement('button'); b.className = 'touch-pause'; b.textContent = '❚❚'; b.onclick = () => pause(true); document.body.appendChild(b); }
+  let m = document.querySelector('.touch-mapbtn');
+  if (app.race && app.race.split) { if (m) m.remove(); return; }
+  if (!m) { m = document.createElement('button'); m.className = 'touch-mapbtn'; m.textContent = '🗺'; m.title = 'Track map'; m.addEventListener('pointerdown', e => { e.preventDefault(); touchMap(); }); document.body.appendChild(m); }
 }
 
 function quitRace(to = 'main') {
@@ -103,7 +105,7 @@ function quitRace(to = 'main') {
   if (app.race) { app.race.dispose(); app.race = null; }
   if (wasOnline && net.status === 'lobby') net.setStatus('lobby');
   $('touch').classList.remove('on');
-  const b = document.querySelector('.touch-pause'); if (b) b.remove();
+  for (const s of ['.touch-pause', '.touch-mapbtn']) { const b = document.querySelector(s); if (b) b.remove(); }
   app.state = 'menu';
   suspendAudio(false);
   if (to) menu.show(to);
@@ -132,7 +134,6 @@ function onRaceEnd(res) {
   const me = res.rows.find(r => r.player === 0);
   const out = { res, cfg, credits: 0, xp: 0, lines: [] };
   const diffR = DIFFICULTY[cfg.diff ?? 1].reward;
-  const L0 = level();
   if (!res.split && me) {
     let cr = 0;
     if (res.mode === 'tutorial') { cr = P.tutDone ? 100 : 1500; out.lines.push(P.tutDone ? 'Tutorial lap' : 'Tutorial complete · first-time bonus'); P.tutDone = true; }
@@ -191,7 +192,13 @@ function onRaceEnd(res) {
       }
     }
   }
-  if (level() > L0) { sfx.levelUp(); globalToast('⭐', 'LEVEL UP!', 'You reached level ' + level()); }
+  // level-ups pay credits (once per level, also after a code raised the level)
+  const paid = payLevels();
+  if (paid.length) {
+    const cr = paid.reduce((a, l) => a + levelReward(l), 0);
+    out.levelUp = { to: level(), credits: cr };
+    sfx.levelUp(); globalToast('⭐', 'LEVEL ' + level() + '!', `+₵${fmtNum(cr)} · check the level screen for new unlocks`);
+  }
   saveNow();
   menu.results(out);
 }
@@ -226,6 +233,5 @@ app.applySettings();
 menu.show('title');
 initCloud();
 // refresh the screen when leaderboard data or the account changes (menus only, never mid-race)
-cloud.on(() => { if (app.state !== 'race' && menu.screen && !menu.overlay && (menu.screen === 'settings' || (menu.screen === 'quick' && menu.params.kind === 'trial'))) menu.show(menu.screen, menu.params); else menu.cloudChanged?.(); });
-checkKey(P.cal).then(ok => { setFull(ok); if (!ok && P.cal) { delete P.cal; save(); } if (ok && menu.screen && menu.screen !== 'title') menu.show(menu.screen, menu.params); });
+cloud.on(() => { if (app.state !== 'race') menu.cloudChanged(); });
 requestAnimationFrame(loop);

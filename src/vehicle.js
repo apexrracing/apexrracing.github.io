@@ -6,6 +6,7 @@ import { buildCar } from './carModels.js';
 const G = PHYS.G;
 export const DRIFT_LEVEL_T = [0, .75, 1.7, 2.9];
 export const MINI_TURBO = [0, .55, 1.05, 1.7];
+export const DRIFT_NITRO = [0, .05, .1, .18];
 
 export class Car {
   constructor(def, o) {
@@ -60,7 +61,19 @@ export class Car {
     // controls
     let steerIn = c.steer, throttle = canDrive ? c.throttle : 0, brake = canDrive ? c.brake : 0;
     if (this.spinT > 0) { throttle = 0; brake = .3; }
-    const rate = c.analog ? 16 : (Math.sign(steerIn) !== Math.sign(this.steer) ? 11 : 6.5);
+    // out of fuel: the engine dies, the car rolls to a stop, waits 2 s, then runs on the reserve
+    if (env.wear && this.fuel <= 0 && canDrive) {
+      if (!this.fuelOut) { this.fuelOut = { stopT: 0, t: 0 }; if (this.onFuelOut) this.onFuelOut(this, 'out'); }
+      const fo = this.fuelOut; fo.t += dt;
+      // engine braking that firms up, never reversing; below walking pace the car settles to a halt
+      throttle = 0; brake = vf > 1.5 ? Math.min(1, .2 + fo.t * .35) : 0;
+      if (sp < 2.5) { const k = Math.max(0, 1 - dt * 6); this.vx *= k; this.vz *= k; }
+      if (sp < 1.2 || fo.t > 8) fo.stopT += dt;
+      if (fo.stopT >= 2) { this.fuel = PHYS.FUEL_RESERVE; this.fuelOut = null; if (this.onFuelOut) this.onFuelOut(this, 'reserve'); }
+    }
+    // worn tyres: slower, vaguer steering on top of the lost grip
+    const tireSteer = env.wear ? .55 + .45 * this.tire / 100 : 1;
+    const rate = (c.analog ? 16 : (Math.sign(steerIn) !== Math.sign(this.steer) ? 11 : 6.5)) * tireSteer;
     this.steer += (steerIn - this.steer) * Math.min(1, dt * rate);
 
     // surface
@@ -72,7 +85,7 @@ export class Car {
     this.rough = !!(sf & 1); this.driftZone = !!(sf & 2);
     const surf = this.offroad ? (dirtProof ? .9 : .72) : this.rough ? (dirtProof ? 1.02 : .8) : 1;
     const terrainBonus = (this.def.rally && T.grip < 1) ? 1.22 : (this.def.shape === 'monster' && gravel ? 1.12 : 1);
-    const tireF = env.wear ? .72 + .28 * this.tire / 100 : 1;
+    const tireF = env.wear ? .55 + .45 * Math.pow(this.tire / 100, .8) : 1;
     const gripM = this.grip * T.grip * env.gripMul * tireF * surf * terrainBonus * (env.assist && !this.isAI ? 1.08 : 1);
 
     // engine & boosts
@@ -80,7 +93,7 @@ export class Car {
     this.nitroOn = nitroWant;
     if (nitroWant) this.nitro = Math.max(0, this.nitro - dt / this.nitroDur);
     const boosting = this.nitroOn || this.boostT > 0;
-    const hpF = .72 + .28 * this.hp / PHYS.MAX_HP, fuelF = env.wear && this.fuel <= 0 ? .35 : 1, slowF = this.slowT > 0 ? .45 : 1;
+    const hpF = .72 + .28 * this.hp / PHYS.MAX_HP, fuelF = env.wear && this.fuel <= 0 ? 0 : 1, slowF = this.slowT > 0 ? .45 : 1;
     const draftF = this.drafting ? 1.07 : 1;
     let vtop = this.vmax * hpF * (boosting ? 1.2 * (this.nitroOn ? this.nitroPower * .95 : 1) : 1) * draftF * (this.slowT > 0 ? .7 : 1) * (this.offroad ? .78 : 1) * (this.rough && !dirtProof ? .93 : 1);
     if (inPitLane) vtop = Math.min(vtop, PHYS.PIT_SPEED);
@@ -115,10 +128,13 @@ export class Car {
       this.driftCharge += dt * (.65 + .55 * Math.max(0, into)) * this.def.dr * (this.driftZone ? 1.9 : 1);
       let lvl = 0; for (let k = 1; k <= 3; k++) if (this.driftCharge >= DRIFT_LEVEL_T[k]) lvl = k;
       if (lvl > this.driftLevel) { this.driftLevel = lvl; if (this.onDriftLevel) this.onDriftLevel(this, lvl); }
-      this.nitro = Math.min(1, this.nitro + dt * .07);
+      // drifting fills the nitro tank (more the deeper the drift), and releasing a charged drift
+      // pays a nitro bonus on top of the mini turbo
+      this.nitro = Math.min(1, this.nitro + dt * (.11 + .045 * this.driftLevel) * (this.driftZone ? 1.4 : 1));
       if (!wantDrift || sp < 9 || into < -.85 && this.driftT > .3) {
         this.drifting = false;
         if (this.driftLevel > 0) {
+          this.nitro = Math.min(1, this.nitro + DRIFT_NITRO[this.driftLevel]);
           this.boostT = Math.max(this.boostT, MINI_TURBO[this.driftLevel]); this.boostKind = 'mini';
           if (this.onMiniTurbo) this.onMiniTurbo(this, this.driftLevel);
         }
@@ -152,7 +168,7 @@ export class Car {
       target += -clamp(vl / Math.max(vf, 6), -1, 1) * 2.2;
     }
     if (this.spinT > 0) target = 7 * (this.spinDir || 1);
-    if (this.air) target = this.yawRate * Math.max(0, 1 - dt * 1.5) - this.steer * .6;
+    if (this.air) target = this.yawRate * Math.max(0, 1 - dt * 3) - this.steer * .35;
     this.yawRate += (target - this.yawRate) * Math.min(1, dt * (this.drifting ? 7 : 11));
     this.h += this.yawRate * dt;
 
@@ -171,7 +187,8 @@ export class Car {
     }
     // wear
     if (env.wear && canDrive) {
-      this.fuel = Math.max(0, this.fuel - throttle * dt * .42 * env.wearRate);
+      // a full tank lasts PHYS.FUEL_RANGE metres flat out (less throttle burns less)
+      this.fuel = Math.max(0, this.fuel - Math.abs(vf) * dt * (100 / PHYS.FUEL_RANGE) * (.35 + .65 * throttle));
       this.tire = Math.max(0, this.tire - dt * (Math.abs(al) * .022 + brake * .12 * (vf > 5) + (this.drifting ? .5 : 0)) * this.wear * env.wearRate);
     }
 
@@ -186,10 +203,23 @@ export class Car {
     const ground = T.roadY(this.li, this.lt, lat);
     const v2 = this.vprof(T), vt2 = this.vx * Math.sin(T.hd[this.li]) + this.vz * Math.cos(T.hd[this.li]);
     if (!this.air) {
-      const crest = vt2 * vt2 * -v2.k > gEff * 1.08 && vt2 > 11;
-      if (crest && ground < this.y + this.vy * dt + .02) {
+      // kickers: take off exactly at the lip, along the ramp's final angle
+      let kick = null;
+      const fwd = (this.li - prevI + T.N) % T.N;
+      if (fwd > 0 && fwd < 8) for (let k = 1; k <= fwd && !kick; k++) {
+        const n = T.kickAt[(prevI + k) % T.N];
+        if (n >= 0) { const K = T.kickers[n]; if (!K.side || T.sideOf(this.li, this.lat) === K.side) kick = K; }
+      }
+      // elsewhere a crest only throws the car when it really falls away faster than gravity
+      const crest = !T.nearKick[this.li] && vt2 * vt2 * -v2.k > gEff * 1.2 && vt2 > 14;
+      if (kick && vt2 > 9) {
+        this.air = true; this.airT = 0; this.kickAir = true;
+        // past ~1.2x the design speed the launch angle flattens, so a nitro run doesn't overshoot the landing
+        const vCap = 44 * Math.sqrt(T.gravity || 1) * 1.2;
+        this.y = ground; this.vy = kick.slope * Math.min(vt2, vCap) * (vt2 > vCap ? Math.pow(vCap / vt2, .5) : 1);
+      } else if (crest && ground < this.y + this.vy * dt + .02) {
         this.air = true; this.airT = 0;
-        this.vy = v2.back * vt2; // launch along the ramp we were on
+        this.vy = v2.back * vt2; // launch along the slope we were on
         this.vy -= gEff * dt; this.y += this.vy * dt;
       } else {
         const vyG = v2.grade * vt2;
@@ -198,20 +228,30 @@ export class Car {
       }
     } else {
       this.airT += dt; this.vy -= gEff * dt; this.y += this.vy * dt;
+      // flight guidance: the trajectory bends gently with the road below (arcade), so a jump onto a
+      // curving landing doesn't fly into the side walls
+      if (sp > 5) {
+        const vh = Math.atan2(this.vx, this.vz), dh = wrapAngle(T.hd[this.li] - vh), off = this.lat - T.branchC(this.li, this.lat);
+        const want = clamp(dh + off * .02, -.6, .6), turn = clamp(want, -1.1 * dt, 1.1 * dt);
+        const c2 = Math.cos(turn), s2 = Math.sin(turn), nvx = this.vx * c2 + this.vz * s2, nvz = -this.vx * s2 + this.vz * c2;
+        this.vx = nvx; this.vz = nvz; this.h += turn * .8;
+      }
       this.nitro = Math.min(1, this.nitro + dt * .14);
-      if (this.y <= ground && this.airT < .15 && this.vy > 0) {
-        // took off a sample before the lip: ride the last bit of ramp up without a "landing"
+      if (this.y <= ground && this.airT < .12 && this.vy > 0) {
+        // still on the ramp's last centimetres: ride it up without a "landing"
         this.y = ground;
       } else if (this.y <= ground) {
         // impact = velocity into the road surface; the along-slope part is kept
         const sg = v2.grade, vn = (this.vy - sg * vt2) / Math.sqrt(1 + sg * sg), impact = Math.max(0, -vn);
         this.y = ground; this.air = false; this.airMax = Math.max(this.airMax, this.airT);
-        if (impact > 9) this.damage((impact - 9) * 1.1 / this.armor, env);
-        const keep = 1 - clamp((impact - 3) * .012, 0, .22);
+        const kicked = this.kickAir; this.kickAir = false;
+        if (impact > (kicked ? 16 : 11)) this.damage((impact - (kicked ? 16 : 11)) * 1.2 / this.armor, env);
+        const keep = 1 - clamp((impact - 6) * .01, 0, .15);
         this.vx *= keep; this.vz *= keep;
-        // landing crooked scrubs speed and kicks the tail
-        const mis = wrapAngle(Math.atan2(this.vx, this.vz) - this.h);
-        if (Math.abs(mis) > .25 && sp > 8) { this.yawRate += clamp(-mis * 2, -2.5, 2.5); this.vx *= .96; this.vz *= .96; }
+        // landing crooked: the tyres pull the car straight, scrubbing a little speed
+        const vh = Math.atan2(this.vx, this.vz), mis = wrapAngle(vh - this.h);
+        if (Math.abs(mis) > .3 && sp > 8) { this.yawRate += clamp(-mis * 1.4, -2, 2); this.vx *= .97; this.vz *= .97; }
+        else if (sp > 8) this.yawRate *= .5;
         this.vy = sg * vt2;
         this.susPV -= impact * .06; this.lastLand = impact;
         if (this.onLand) this.onLand(this, impact, this.airT);
@@ -256,6 +296,17 @@ export class Car {
     const i = this.li, nx = T.rx[i] * n, nz = T.rz[i] * n; // normal pointing back into the drivable area
     this.x += nx * pen; this.z += nz * pen; this.lat += n * pen;
     const vn = this.vx * nx + this.vz * nz;
+    if (this.air) {
+      // airborne over the barrier: no crash, the sideways part of the speed is turned along the road
+      if (vn < 0) {
+        const sp0 = Math.hypot(this.vx, this.vz);
+        this.vx -= nx * vn; this.vz -= nz * vn;
+        const sp1 = Math.hypot(this.vx, this.vz) || 1, k = .97 * sp0 / sp1;
+        this.vx *= k; this.vz *= k;
+        const dh = wrapAngle(T.hd[i] - this.h); if (Math.abs(dh) < 1.4) this.h += dh * .25;
+      }
+      return;
+    }
     if (vn < 0) {
       const imp = -vn;
       this.vx += nx * imp * 1.3; this.vz += nz * imp * 1.3;

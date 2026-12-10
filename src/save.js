@@ -1,66 +1,124 @@
-// Persistent profile: credits, unlocks, upgrades, paint, records, ghosts, settings.
-import { CARS } from './config.js';
+// Persistent profile: credits, levels, unlocks, upgrades, paint, records, ghosts, settings,
+// account codes. Stored in localStorage and (for Google accounts) mirrored to the cloud.
+import { CARS, CUPS, ACHIEVEMENTS, UPGRADES, MAX_LEVEL, levelReward } from './config.js';
 
-const KEY = 'apexUltimate.v2';
+// Bumping the key starts every device from a clean profile. v3 = the public release (Dec 2026):
+// all earlier progress was wiped once on purpose; never change this key again.
+const KEY = 'apexRacing.v3';
+const OLD_KEYS = ['apexUltimate.v2', 'apexUltimate.v1', 'apexUltimate', 'apexArcade'];
 
-const DEFAULTS = () => ({
-  name: 'YOU',
-  credits: 2500,
-  xp: 0,
+// progress that belongs to the active account mode (normal player / owner); everything else
+// (name, records, settings, used codes) is shared by both modes
+export const SLOT_KEYS = ['credits', 'xp', 'lvlPaid', 'owned', 'upgrades', 'paint', 'car', 'car2', 'cups', 'career', 'ach', 'stats'];
+
+const freshSlot = () => ({
+  credits: 2500, xp: 0, lvlPaid: 1,
   owned: CARS.filter(c => c.price === 0).map(c => c.id),
   upgrades: {},          // carId -> {engine, tires, nitro, armor}
   paint: {},             // carId -> {c, s}
-  car: 'gt',
-  car2: 'hatch',
-  best: {},              // trackKey -> best lap seconds (any mode)
-  ttBest: {},            // trackKey -> best time-trial lap (the one posted to the global leaderboard)
-  ghosts: {},            // trackKey -> {t, car, c, s, f:[x,y,z,h,...]}
+  car: 'gt', car2: 'hatch',
   cups: {},              // cupId -> best finishing position (1..)
+  career: null,
   ach: {},               // achievement id -> timestamp
   stats: { races: 0, wins: 0, podiums: 0, missileHits: 0, driftBest: 0, km: 0 },
+});
+
+const DEFAULTS = () => ({
+  v: 3,
+  name: 'YOU',           // career standings label
+  nick: '',              // public name (leaderboards, online)
+  ...freshSlot(),
+  laps: {},              // trackId -> { t, car, c }  best lap in any mode (posted to the world leaderboard)
+  drift: {},             // trackId -> { s, car, c }  best single-lap Drift Attack score (posted too)
+  ghosts: {},            // trackId -> {t, car, c, s, f:[x,y,z,h,d,...]}  time-trial ghost
+  tutDone: false,
+  codes: {},             // code id -> timestamp it was used on this account
+  mode: 'normal',        // 'normal' | 'owner' (only once an owner code was used)
+  slot: null,            // the inactive mode's progress, kept while the other one is played
   quick: { track: 0, mode: 'race', laps: 3, bots: 7, diff: 1, weather: 'auto', wear: true },
   settings: {
     master: .8, music: .45, sfx: .8, engine: .6,
     quality: 'high', units: 'kmh', camera: 0, fps: false, touch: 'auto', shake: 1, assist: false,
   },
+  rev: 0,                // time of the last local change
 });
 
 let data = load();
 
+function clean(d) {
+  const def = DEFAULTS();
+  for (const k of Object.keys(def)) if (d[k] === undefined || d[k] === null && def[k] !== null) d[k] = def[k];
+  d.settings = { ...def.settings, ...d.settings };
+  d.quick = { ...def.quick, ...d.quick };
+  d.stats = { ...def.stats, ...d.stats };
+  for (const k of ['upgrades', 'paint', 'cups', 'ach', 'laps', 'drift', 'ghosts', 'codes']) if (typeof d[k] !== 'object' || Array.isArray(d[k])) d[k] = {};
+  // drop cars that no longer exist
+  const ids = new Set(CARS.map(c => c.id));
+  d.owned = [...new Set((Array.isArray(d.owned) ? d.owned : []).filter(id => ids.has(id)))];
+  for (const c of CARS) if (c.price === 0 && !d.owned.includes(c.id)) d.owned.push(c.id);
+  if (!ids.has(d.car)) d.car = 'gt';
+  if (!ids.has(d.car2)) d.car2 = 'hatch';
+  if (!isFinite(d.credits)) d.credits = 0;
+  if (!isFinite(d.xp)) d.xp = 0;
+  if (!(d.lvlPaid >= 1)) d.lvlPaid = level(d.xp);
+  if (d.mode !== 'owner' || !(d.codes.owner || d.codes.ownerfull)) d.mode = 'normal';
+  if (d.slot && typeof d.slot !== 'object') d.slot = null;
+  return d;
+}
+
 function load() {
+  try { for (const k of OLD_KEYS) localStorage.removeItem(k); } catch (e) { }
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return DEFAULTS();
-    const d = JSON.parse(raw), def = DEFAULTS();
-    // shallow-merge so new fields appear after updates
-    for (const k of Object.keys(def)) if (d[k] === undefined) d[k] = def[k];
-    d.settings = { ...def.settings, ...d.settings };
-    d.quick = { ...def.quick, ...d.quick };
-    d.stats = { ...def.stats, ...d.stats };
-    // drop cars that no longer exist (e.g. after a car was retired)
-    const ids = new Set(CARS.map(c => c.id));
-    d.owned = d.owned.filter(id => ids.has(id));
-    if (!ids.has(d.car)) d.car = 'gt';
-    if (!ids.has(d.car2)) d.car2 = 'hatch';
-    // older saves: time-trial bests live in the ghosts
-    for (const [k, g] of Object.entries(d.ghosts || {})) if (g && g.t && (d.ttBest[k] == null || g.t < d.ttBest[k])) { d.ttBest[k] = g.t; (d.ttCar ||= {})[k] = { id: g.car, c: g.c }; }
-    return d;
+    return clean(JSON.parse(raw));
   } catch (e) { return DEFAULTS(); }
 }
 
-let pending = 0, hook = null;
-export const onSaved = fn => { hook = fn; };
-export function save() {
-  data.rev = Date.now(); hook && hook();
-  clearTimeout(pending);
-  pending = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* storage full: drop ghosts */ data.ghosts = {}; } }, 50);
+let pending = 0;
+const hooks = new Set();
+export const onSaved = fn => { hooks.add(fn); };
+function write() {
+  try { localStorage.setItem(KEY, JSON.stringify(data)); }
+  catch (e) { data.ghosts = {}; try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e2) { } } // storage full: drop ghosts
 }
-export function saveNow() { data.rev = Date.now(); hook && hook(); try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { } }
-export const profile = () => data;
-export function resetProfile() { data = DEFAULTS(); saveNow(); }
+export function save() {
+  data.rev = Math.max(Date.now(), (data.rev || 0) + 1);
+  for (const h of hooks) h();
+  clearTimeout(pending);
+  pending = setTimeout(write, 50);
+}
+export function saveNow() { data.rev = Math.max(Date.now(), (data.rev || 0) + 1); for (const h of hooks) h(); clearTimeout(pending); write(); }
+// write without marking a local change (used after taking the cloud copy)
+export function persist() { clearTimeout(pending); write(); }
+addEventListener('pagehide', () => { clearTimeout(pending); write(); });
 
-export const level = xp => Math.floor(Math.sqrt((xp ?? data.xp) / 250)) + 1;
-export const levelXp = l => (l - 1) ** 2 * 250;
+export const profile = () => data;
+// replace the profile in place so every module holding a reference keeps seeing the live one
+export function replaceProfile(next) {
+  const d = clean(next);
+  for (const k of Object.keys(data)) delete data[k];
+  Object.assign(data, d);
+}
+// wipe progress, records and used codes; keeps the public name, settings and this device's
+// cloud link (so the reset itself is what syncs to the account, instead of being merged away)
+// full = true (signing out): only the settings stay
+export function resetProfile(full = false) {
+  const d = DEFAULTS();
+  for (const k of full ? ['settings'] : ['nick', 'settings', 'cloudUid', 'syncRev', 'lbSent', 'vf', 'vt']) if (data[k] !== undefined) d[k] = data[k];
+  replaceProfile(d); saveNow();
+}
+
+// ── levels ──
+// (function declarations: load() needs them before the rest of the module has run)
+export function level(xp) { return Math.min(MAX_LEVEL, Math.floor(Math.sqrt(Math.max(0, xp ?? data.xp) / 250)) + 1); }
+export function levelXp(l) { return (l - 1) ** 2 * 250; }
+// pay the credit reward of every level reached since the last payout; returns the levels paid
+export function payLevels() {
+  const out = [], L = level();
+  while ((data.lvlPaid || 1) < L) { data.lvlPaid = (data.lvlPaid || 1) + 1; data.credits += levelReward(data.lvlPaid); out.push(data.lvlPaid); }
+  return out;
+}
 
 export function upgradesOf(id) { return { engine: 0, tires: 0, nitro: 0, armor: 0, ...(data.upgrades[id] || {}) }; }
 export function paintOf(id) { const c = CARS.find(c => c.id === id); return { c: c.c, s: c.s, ...(data.paint[id] || {}) }; }
@@ -73,10 +131,62 @@ export function unlock(id, onUnlock) {
   return true;
 }
 
-// ── full access (set only after the stored key verifies) ──
-let full = false;
-export const isFull = () => full;
-export const setFull = v => { full = !!v; };
-export const owns = id => full || data.owned.includes(id);
-export const cupOpen = c => full || !c.req || (data.cups[c.req] && data.cups[c.req] <= 3);
-export const trackOpen = t => full || !t.lock || (data.cups[t.lock] && data.cups[t.lock] <= 3);
+// ── account modes and codes ──
+export const isFull = () => data.mode === 'owner';
+export const ownerTier = () => data.codes.ownerfull ? 'ownerfull' : data.codes.owner ? 'owner' : null;
+export const owns = id => isFull() || data.owned.includes(id);
+export const carLevelOk = c => isFull() || level() >= (c.lvl || 1);
+export const cupOpen = c => isFull() || !c.req || (data.cups[c.req] && data.cups[c.req] <= 3);
+export const trackOpen = t => isFull() || !t.lock || (data.cups[t.lock] && data.cups[t.lock] <= 3);
+
+const pickSlot = d => { const o = {}; for (const k of SLOT_KEYS) o[k] = structuredClone(d[k] ?? freshSlot()[k]); return o; };
+// switch between the normal player's progress and the owner's progress (name, records and
+// settings stay the same)
+export function setMode(mode) {
+  if (mode === data.mode) return false;
+  if (mode === 'owner' && !ownerTier()) return false;
+  const active = pickSlot(data), other = data.slot || (mode === 'owner' ? ownerSlot(active, ownerTier()) : freshSlot());
+  Object.assign(data, pickSlot(other));
+  data.slot = active; data.mode = mode;
+  if (!data.owned.includes(data.car)) data.car = 'gt';
+  saveNow();
+  return true;
+}
+function ownerSlot(base, tier) {
+  const s = structuredClone(base);
+  s.credits = (s.credits || 0) + 1000000;
+  if (tier === 'ownerfull') {
+    s.owned = CARS.map(c => c.id);
+    s.upgrades = Object.fromEntries(CARS.map(c => [c.id, Object.fromEntries(UPGRADES.map(u => [u.id, 3]))]));
+    s.cups = Object.fromEntries(CUPS.map(c => [c.id, 1]));
+    s.ach = Object.fromEntries(ACHIEVEMENTS.map(a => [a.id, Date.now()]));
+    s.xp = Math.max(s.xp || 0, levelXp(MAX_LEVEL)); s.lvlPaid = MAX_LEVEL;
+    s.career = null;
+  }
+  return s;
+}
+// apply a verified code. Each code works once per account (a progress reset frees it again).
+export function redeem(id) {
+  if (data.codes[id]) return { ok: false, msg: 'This code was already used on this account.' };
+  if (id === 'premium') {
+    const s = data.mode === 'owner' && data.slot ? data.slot : data; // the normal player's progress
+    s.xp = Math.max(s.xp || 0, levelXp(10)); s.lvlPaid = Math.max(s.lvlPaid || 1, 10); s.credits = (s.credits || 0) + 10000;
+    data.codes.premium = Date.now(); saveNow();
+    return { ok: true, title: 'PREMIUM UNLOCKED', msg: 'Level 10 reached · ₵10,000 added' };
+  }
+  if (id === 'owner' && data.codes.ownerfull) return { ok: false, msg: 'This account already has full owner access. Use the switch in Settings to change between owner and normal player.' };
+  if (id === 'owner' || id === 'ownerfull') {
+    const hadFull = !!data.codes.ownerfull;
+    data.codes[id] = Date.now();
+    const normal = data.mode === 'owner' ? data.slot || freshSlot() : pickSlot(data);
+    if (id === 'ownerfull' || !hadFull) {
+      // build (or rebuild) the owner progress from the normal player's progress
+      const own = ownerSlot(id === 'ownerfull' && data.mode === 'owner' ? pickSlot(data) : normal, id);
+      Object.assign(data, pickSlot(own)); data.slot = normal;
+    } else if (data.mode !== 'owner') { const own = data.slot; data.slot = normal; Object.assign(data, pickSlot(own || ownerSlot(normal, 'ownerfull'))); }
+    data.mode = 'owner';
+    saveNow();
+    return { ok: true, title: id === 'ownerfull' ? 'OWNER · EVERYTHING UNLOCKED' : 'OWNER ACCOUNT', msg: id === 'ownerfull' ? 'Every car, upgrade, cup and level · ₵1,000,000 added' : 'Every car, track and cup is open · ₵1,000,000 added' };
+  }
+  return { ok: false, msg: 'Unknown code.' };
+}

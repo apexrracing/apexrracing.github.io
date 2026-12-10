@@ -142,3 +142,32 @@ export function trackStats(T) {
   }
   return { km: T.L / 1000, climb, rise: T.bounds.y1 - T.bounds.y0, bridges, splits: T.forks.length, jumps: T.jumps.length + T.branchJumps.length };
 }
+
+// car marker: an arrow pointing along `ang` (screen radians, 0 = right)
+export function carArrow(x, sx, sy, ang, sz, fill, line = 'rgba(0,0,0,.85)') {
+  const c = Math.cos(ang), s = Math.sin(ang), P = (f, l) => [sx + c * f - s * l, sy + s * f + c * l];
+  x.beginPath();
+  const pts = [P(sz, 0), P(-sz * .7, sz * .72), P(-sz * .32, 0), P(-sz * .7, -sz * .72)];
+  pts.forEach((p, k) => k ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath();
+  x.fillStyle = fill; x.fill(); x.lineWidth = Math.max(1.2, sz * .16); x.lineJoin = 'round'; x.strokeStyle = line; x.stroke();
+}
+
+// colour key for any track drawing; lists only what this track actually has
+export function legendHtml(T, opt = {}) {
+  const st = trackStats(T), kinds = new Set();
+  for (const f of T.forks) for (const sd of [0, 1]) { const k = routeKind(f.kinds[sd]); if (k !== 'plain') kinds.add(k); }
+  const it = [];
+  const sw = (bg, label, cls = '') => it.push(`<span class="lg-i"><i class="lg-sw ${cls}" style="${bg}"></i>${label}</span>`);
+  sw('', 'Start / finish', 'lg-start');
+  sw('background:linear-gradient(90deg,hsl(220,22%,62%),hsl(220,22%,100%))', 'Road · darker = lower, lighter = higher');
+  if (st.bridges) sw('background:hsl(220,22%,85%);box-shadow:0 0 0 3px #060810', 'Bridge (road over road)');
+  if (st.jumps) it.push(`<span class="lg-i"><i class="lg-ic" style="color:${KIND_COL.jump}">▲</i>Jump ramp</span>`);
+  for (const k of kinds) it.push(`<span class="lg-i"><i class="lg-sw" style="background:${KIND_COL[k]}"></i>${KIND_ICON[k] ? `<b style="color:${KIND_COL[k]}">${KIND_ICON[k]}</b> ` : ''}${KIND_NAME[k] || k} route</span>`);
+  if (opt.chevrons !== false && !opt.cars) it.push(`<span class="lg-i"><i class="lg-ic">›</i>Driving direction</span>`);
+  if (opt.cars) {
+    it.push(`<span class="lg-i"><i class="lg-ic" style="color:#ffcf1f">➤</i>You</span>`);
+    it.push(`<span class="lg-i"><i class="lg-ic" style="color:#ff5a5a">➤</i>Other cars (their colour)</span>`);
+    it.push(`<span class="lg-i"><i class="lg-ic" style="color:#7fd4ff">➤</i>Ghost</span>`);
+  }
+  return `<div class="legend">${it.join('')}</div>`;
+}

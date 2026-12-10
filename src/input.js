@@ -4,29 +4,29 @@ import { clamp } from './utils.js';
 const keys = Object.create(null);
 const pressed = Object.create(null); // edge-triggered this frame
 let touch = { steer: 0, gas: 0, brake: 0, drift: 0, nitro: 0, item: 0 };
-const touchEdge = { item: 0 };
+const touchEdge = { item: 0, map: 0 };
 let listenersOn = false;
 
 const MAP_SOLO = {
   up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
   drift: ['Space', 'KeyK'], nitro: ['ShiftLeft', 'ShiftRight', 'KeyN', 'KeyL'], item: ['KeyE', 'ControlLeft', 'KeyJ'],
-  camera: ['KeyC'], reset: ['KeyR'], look: ['KeyB'],
+  camera: ['KeyC'], reset: ['KeyR'], look: ['KeyB'], map: ['KeyM'],
 };
 const MAP_P1 = {
   up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'],
-  drift: ['Space'], nitro: ['ShiftLeft'], item: ['KeyE', 'KeyQ'], camera: ['KeyC'], reset: ['KeyR'], look: ['KeyX'],
+  drift: ['Space'], nitro: ['ShiftLeft'], item: ['KeyE', 'KeyQ'], camera: ['KeyC'], reset: ['KeyR'], look: ['KeyX'], map: ['KeyF'],
 };
 const MAP_P2 = {
   up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'],
-  drift: ['ShiftRight', 'Numpad0', 'KeyM'], nitro: ['ControlRight', 'Slash', 'Numpad1'], item: ['Enter', 'Period', 'NumpadEnter', 'Numpad2'],
-  camera: ['Comma', 'Numpad5'], reset: ['Backspace', 'Numpad3'], look: ['Numpad4', 'Semicolon'],
+  drift: ['ShiftRight', 'Numpad0'], nitro: ['ControlRight', 'Slash', 'Numpad1'], item: ['Enter', 'Period', 'NumpadEnter', 'Numpad2'],
+  camera: ['Comma', 'Numpad5'], reset: ['Backspace', 'Numpad3'], look: ['Numpad4', 'Semicolon'], map: ['KeyM', 'Numpad6'],
 };
 
 export const KEY_HELP = {
-  solo: 'W/↑ gas · S/↓ brake · A D/← → steer · SPACE drift · SHIFT nitro · E item · C camera · B look back · R reset · ESC pause',
-  p1: 'P1: WASD drive · SPACE drift · L-SHIFT nitro · E item · C camera · R reset',
-  p2: 'P2: ARROWS drive · R-SHIFT drift · R-CTRL nitro · ENTER item · , camera · BACKSPACE reset',
-  pad: 'Gamepad: RT gas · LT brake · stick steer · A drift · X/RB nitro · B/LB item · Y camera · BACK reset',
+  solo: 'W/↑ gas · S/↓ brake · A D/← → steer · SPACE drift · SHIFT nitro · E item · M map · C camera · B look back · R reset · ESC pause',
+  p1: 'P1: WASD drive · SPACE drift · L-SHIFT nitro · E item · F map · C camera · R reset',
+  p2: 'P2: ARROWS drive · R-SHIFT drift · R-CTRL nitro · ENTER item · M map · , camera · BACKSPACE reset',
+  pad: 'Gamepad: RT gas · LT brake · stick steer · A drift · X/RB nitro · B/LB item · L3 map · Y camera · BACK reset',
 };
 
 export function initInput() {
@@ -44,7 +44,8 @@ export function initInput() {
 
 export const keyDown = code => !!keys[code];
 export const keyPressed = code => !!pressed[code];
-export function endFrame() { for (const k in pressed) delete pressed[k]; touchEdge.item = 0; padEdgesCommit(); }
+export function endFrame() { for (const k in pressed) delete pressed[k]; touchEdge.item = 0; touchEdge.map = 0; padEdgesCommit(); }
+export const touchMap = () => { touchEdge.map = 1; };
 
 const any = (list, set) => list.some(k => set[k]);
 
@@ -68,7 +69,7 @@ export function padCount() { return padNow.length; }
 // Returns controls for player index p (0/1) given whether we're in split-screen.
 export function readControls(p, split) {
   const map = split ? (p === 0 ? MAP_P1 : MAP_P2) : MAP_SOLO;
-  const c = { steer: 0, throttle: 0, brake: 0, drift: 0, nitro: 0, item: 0, camera: 0, reset: 0, look: 0 };
+  const c = { steer: 0, throttle: 0, brake: 0, drift: 0, nitro: 0, item: 0, camera: 0, reset: 0, look: 0, map: 0 };
   c.throttle = any(map.up, keys) ? 1 : 0;
   c.brake = any(map.down, keys) ? 1 : 0;
   c.steer = (any(map.right, keys) ? 1 : 0) - (any(map.left, keys) ? 1 : 0);
@@ -78,6 +79,7 @@ export function readControls(p, split) {
   c.item = any(map.item, pressed) ? 1 : 0;
   c.camera = any(map.camera, pressed) ? 1 : 0;
   c.reset = any(map.reset, pressed) ? 1 : 0;
+  c.map = any(map.map, pressed) ? 1 : 0;
   c.analog = false;
   // gamepads: solo → every pad drives P1; split → pad k drives player k (single pad → P2)
   const pads = padNow;
@@ -97,13 +99,15 @@ export function readControls(p, split) {
     if (padEdge(i, 1) || padEdge(i, 4)) c.item = 1;
     if (padEdge(i, 3)) c.camera = 1;
     if (padEdge(i, 8)) c.reset = 1;
-    if (b[10] > .5 || b[11] > .5) c.look = 1;
+    if (padEdge(i, 10)) c.map = 1;
+    if (b[11] > .5) c.look = 1;
   }
   if (p === 0 && !split) {
     if (touch.steer) { c.steer = touch.steer; c.analog = true; }
     c.throttle = Math.max(c.throttle, touch.gas); c.brake = Math.max(c.brake, touch.brake);
     c.drift = Math.max(c.drift, touch.drift); c.nitro = Math.max(c.nitro, touch.nitro);
     if (touchEdge.item) c.item = 1;
+    if (touchEdge.map) c.map = 1;
   }
   return c;
 }

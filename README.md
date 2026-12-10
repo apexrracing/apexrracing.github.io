@@ -20,11 +20,16 @@ npm run dev        # http://localhost:5173
 | Drift | Space | A |
 | Nitro | Shift | X or RB |
 | Use item | E | B or LB |
-| Camera / look back | C / B | Y |
+| Camera / look back | C / B | Y / R3 |
+| Full track map | M | L3 (left stick click) |
 | Reset to track | R | Back |
 | Pause | Esc | Start |
 
-In split-screen, player 1 drives with WASD (Space drifts, Left Shift is nitro, E uses an item). Player 2 drives with the arrow keys (Right Shift drifts, Right Ctrl is nitro, Enter uses an item), or both players can use gamepads. Touch controls appear automatically on phones and tablets.
+In split-screen (side by side), player 1 drives with WASD (Space drifts, Left Shift is nitro, E uses an item, F opens the map). Player 2 drives with the arrow keys (Right Shift drifts, Right Ctrl is nitro, Enter uses an item, M opens the map), or both players can use gamepads. Touch controls appear automatically on phones and tablets, with a 🗺 button for the map.
+
+On the main menu, the number keys 1–9 open the numbered entries directly.
+
+The full map never pauses the race: your own car brakes to a stop while it is open, so open it on a straight. Finished players can open it to watch the others.
 
 ## Modes
 
@@ -34,6 +39,19 @@ In split-screen, player 1 drives with WASD (Space drifts, Left Shift is nitro, E
 - **Drift Attack**.
 - **Split Screen**, for two players.
 - **Garage**: ten cars, upgrades and custom paint.
+- **Online**: private lobbies for up to six players plus up to 8 bots, on every track. The host can remove players.
+
+Races use at most 8 bots (BOT 1 … BOT 8).
+
+## Progress
+
+- **Levels**: every race gives XP. Each level pays credits, and some levels unlock cars, upgrade steps or the custom paint mixer. Click the **LV** chip at the top to see what every level unlocks and how much XP is left.
+- **World leaderboards**: your best lap on each track, from any mode, is posted to the world leaderboard. Drift Attack has its own board for the best single-lap score. In Time Trial your hull is repaired every lap, but your nitro is not refilled.
+- **Wear** (Quick Race option): a full tank lasts about 6 km. Run dry and the engine dies: the car rolls to a stop, waits 2 seconds, then continues on a reserve of 12.5% of a tank. Worn tyres grip less and steer more slowly. The pit lane refuels, fits new tyres and repairs the hull.
+- **Google sign-in** (Settings) keeps levels, cars, upgrades, credits, records, ghosts and used codes on every device. Settings stay on each device.
+- **Codes**: Settings → Redeem code. Each code works once per account; Reset progress frees the codes again. Owner codes add an owner/normal-player switch in Settings that keeps the same account and name.
+
+All progress from before the public release (December 2026) was wiped once.
 
 New to the game? Run the tutorial lap from **Settings**.
 

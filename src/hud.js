@@ -1,5 +1,5 @@
-import { drawTrack } from './mapdraw.js';
 // In-race HUD (one per local player viewport).
+import { drawTrack, fitTrack, legendHtml, carArrow } from './mapdraw.js';
 import { ITEMS, PHYS } from './config.js';
 import { clamp, fmtTime, ordinal, fmtNum } from './utils.js';
 
@@ -47,7 +47,13 @@ export class HUD {
           <div class="nitro"><i></i><span>NITRO</span></div>
         </div>
       </div>
-      <div class="h-br"><canvas class="h-map" width="220" height="220"></canvas></div>`;
+      <div class="h-dash glass">
+        <div class="d-sp"><b>0</b><small>KM/H</small></div><div class="d-gear"><b>1</b></div>
+        <div class="dg d-hp"><b></b><small>HULL</small></div><div class="dg d-fu"><b></b><small>FUEL</small></div><div class="dg d-ti"><b></b><small>TYRES</small></div>
+        <div class="d-ni"><i></i></div>
+      </div>
+      <div class="h-br"><canvas class="h-map" width="220" height="220"></canvas></div>
+      <div class="h-bigmap"><div class="h-bmtop"><b>TRACK MAP</b><small></small></div><canvas></canvas><div class="h-bmleg"></div></div>`;
     parent.appendChild(el);
     const q = s => el.querySelector(s);
     this.e = {
@@ -58,13 +64,16 @@ export class HUD {
       nitro: q('.nitro i'), nitroBox: q('.nitro'), drift: q('.h-drift'), driftPips: [...el.querySelectorAll('.h-drift i')], driftTxt: q('.h-drift span'),
       coach: q('.h-coach'), fork: q('.h-fork'), forkTxt: q('.h-fork span'),
       lines: q('.h-lines'), flash: q('.h-flash'), dmg: q('.h-dmg'), vig: q('.h-vignette'), map: q('.h-map'),
+      dash: q('.h-dash'), dSp: q('.d-sp b'), dUnit: q('.d-sp small'), dGear: q('.d-gear b'), dNi: q('.d-ni'), dNiI: q('.d-ni i'), dHp: q('.d-hp'), dFu: q('.d-fu'), dTi: q('.d-ti'),
+      big: q('.h-bigmap'), bigCv: q('.h-bigmap canvas'), bigHint: q('.h-bmtop small'), bigLeg: q('.h-bmleg'),
     };
     // speedo ticks
     let ticks = '';
     for (let k = 0; k <= 10; k++) { const a = Math.PI - k / 10 * Math.PI, c = Math.cos(a), s = Math.sin(a); ticks += `<line x1="${100 + c * 70}" y1="${100 - s * 70}" x2="${100 + c * 62}" y2="${100 - s * 62}"/>`; }
     q('.ticks').innerHTML = ticks;
     this.e.unit.textContent = opts.units === 'mph' ? 'MPH' : 'KM/H';
-    if (!opts.wear) { this.e.fuel.style.display = this.e.tire.style.display = 'none'; }
+    this.e.dUnit.textContent = this.e.unit.textContent;
+    if (!opts.wear) { this.e.fuel.style.display = this.e.tire.style.display = this.e.dFu.style.display = this.e.dTi.style.display = 'none'; }
     if (!opts.items) this.e.item.style.display = 'none';
     if (opts.mode === 'trial' || opts.mode === 'drift' || opts.mode === 'tutorial' || opts.split) this.e.board.style.display = 'none';
     this.cache = {}; this.flashV = 0; this.bannerT = 0; this.tick = 0;
@@ -113,6 +122,10 @@ export class HUD {
     const eng = r.engineOf(c); e.gear.textContent = c.sp < .5 && c.ctl.brake > .2 && c.vf < .1 ? 'R' : (eng ? eng.gear : '-');
     e.nitro.style.width = (c.nitro * 100).toFixed(1) + '%';
     e.nitroBox.classList.toggle('on', c.nitroOn); e.nitroBox.classList.toggle('full', c.nitro > .99);
+    // compact touch dashboard (only visible with on-screen controls)
+    const sR = Math.round(shown); if (this.cache.dsp !== sR) { this.cache.dsp = sR; e.dSp.textContent = sR; }
+    e.dGear.textContent = e.gear.textContent;
+    e.dNiI.style.width = e.nitro.style.width; e.dNi.classList.toggle('on', c.nitroOn); e.dNi.classList.toggle('full', c.nitro > .99);
     // drift pips
     e.drift.classList.toggle('on', c.drifting);
     e.driftPips.forEach((p, k) => p.className = c.drifting && c.driftLevel > k ? 'l' + (k + 1) : '');
@@ -127,6 +140,7 @@ export class HUD {
     e.vig.classList.toggle('boost', boosting);
 
     if (this.tick % 3 !== 0 && r.started) { this.drawMap(); return; }
+    if (this.mapOpen && (c.finished || c.eliminated) && this.e.bigHint.textContent.startsWith('Your')) this.e.bigHint.textContent = this.e.bigHint.textContent.replace('Your car stops while the map is open · ', '');
 
     // position / laps
     const n = r.activeCount();
@@ -164,6 +178,11 @@ export class HUD {
       el.style.setProperty('--v', clamp(v, 0, 100).toFixed(0) + '%'); el.classList.toggle('low', v < 25);
       const s = Math.round(v); if (this.cache[key] !== s) { this.cache[key] = s; el.lastElementChild.textContent = s; }
     };
+    const dg = (el, v, key) => {
+      const s = clamp(Math.round(v), 0, 100); if (this.cache['d' + key] === s) return; this.cache['d' + key] = s;
+      el.style.setProperty('--v', s + '%'); el.classList.toggle('low', s < 25); el.firstElementChild.textContent = s;
+    };
+    dg(e.dHp, c.hp / PHYS.MAX_HP * 100, 'hp'); dg(e.dFu, c.fuel, 'fu'); dg(e.dTi, c.tire, 'ti');
     vit(e.hp, c.hp / PHYS.MAX_HP * 100, 'hp'); vit(e.fuel, c.fuel, 'fu'); vit(e.tire, c.tire, 'ti');
     // item
     if (this.o.items) {
@@ -195,7 +214,8 @@ export class HUD {
 
   drawMap() {
     const r = this.race, x = this.e.map.getContext('2d'), S = this.MS, c = this.car;
-    const cx = S / 2, cy = S * .58, th = Math.PI - c.h, cs = Math.cos(th), sn = Math.sin(th), pv = this.pv;
+    // heading-up: rotate the world so the car's direction of travel points to the top
+    const cx = S / 2, cy = S * .58, th = c.h - Math.PI, cs = Math.cos(th), sn = Math.sin(th), pv = this.pv;
     x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, S, S);
     x.save(); x.beginPath(); x.arc(S / 2, S / 2, S / 2 - 2, 0, 7); x.clip();
     x.fillStyle = 'rgba(6,9,18,.72)'; x.fillRect(0, 0, S, S);
@@ -207,20 +227,63 @@ export class HUD {
     x.drawImage(this.mapBase, this.mapO.x, this.mapO.z, this.mapBase.width / this.pxB, this.mapBase.height / this.pxB);
     x.setTransform(1, 0, 0, 1, 0, 0);
     const toS = (wx, wz) => { const dx = wx - c.x, dz = wz - c.z; return [cx + (dx * cs - dz * sn) * pv, cy + (dx * sn + dz * cs) * pv]; };
-    const dot = (wx, wz, rad, col) => {
+    // other cars: small arrows pointing where they drive (pinned to the rim when out of range)
+    const dot = (wx, wz, h, rad, col) => {
       let [sx, sy] = toS(wx, wz); const dx = sx - S / 2, dy = sy - S / 2, d = Math.hypot(dx, dy), lim = S / 2 - 7;
       const off = d > lim; if (off) { sx = S / 2 + dx / d * lim; sy = S / 2 + dy / d * lim; }
-      x.beginPath(); x.arc(sx, sy, off ? rad * .7 : rad, 0, 7); x.fillStyle = col; x.fill(); x.lineWidth = 1.5; x.strokeStyle = 'rgba(0,0,0,.8)'; x.stroke();
+      const ang = Math.atan2(Math.sin(h) * sn + Math.cos(h) * cs, Math.sin(h) * cs - Math.cos(h) * sn);
+      carArrow(x, sx, sy, ang, off ? rad * .75 : rad, col);
     };
-    if (r.ghostCar && r.ghostCar.mesh.visible) dot(r.ghostCar.mesh.position.x, r.ghostCar.mesh.position.z, 4, 'rgba(127,212,255,.8)');
-    for (const o of r.cars) if (o !== c && !(o.dead > 0) && !o.eliminated) dot(o.x, o.z, o.player >= 0 ? 5.5 : 4.5, o.color);
+    if (r.ghostCar && r.ghostCar.mesh.visible) dot(r.ghostCar.mesh.position.x, r.ghostCar.mesh.position.z, r.ghostCar.mesh.rotation.y, 6, 'rgba(127,212,255,.8)');
+    for (const o of r.cars) if (o !== c && !(o.dead > 0) && !o.eliminated && !o.netHidden) dot(o.x, o.z, o.h, o.player >= 0 || o.isHuman ? 8 : 7, o.color);
     if (r.items) for (const m of r.items.missiles) { const [sx, sy] = toS(m.g.position.x, m.g.position.z); x.fillStyle = '#ff3b4e'; x.fillRect(sx - 2, sy - 2, 4, 4); }
     x.restore();
     // rim + player arrow (always pointing up)
     x.beginPath(); x.arc(S / 2, S / 2, S / 2 - 2, 0, 7); x.lineWidth = 3; x.strokeStyle = 'rgba(255,255,255,.18)'; x.stroke();
-    if (!(c.dead > 0)) {
-      x.beginPath(); x.moveTo(cx, cy - 10); x.lineTo(cx + 7, cy + 7); x.lineTo(cx, cy + 3); x.lineTo(cx - 7, cy + 7); x.closePath();
-      x.fillStyle = '#ffcf1f'; x.fill(); x.lineWidth = 2; x.strokeStyle = '#111'; x.stroke();
+    if (!(c.dead > 0)) carArrow(x, cx, cy, -Math.PI / 2, 11, '#ffcf1f', '#111');
+    if (this.mapOpen) this.drawBigMap();
+  }
+
+  // ── full track map (M): whole layout, every car as an arrow ──
+  setMap(open) {
+    this.mapOpen = open;
+    this.e.big.classList.toggle('on', open);
+    if (open) {
+      this.bigKey = null;
+      const r = this.race, c = this.car;
+      this.e.bigHint.textContent = (c.finished || c.eliminated ? '' : 'Your car stops while the map is open · ') + (r.split ? (c.player === 0 ? 'F' : 'M') : this.race.app.touch ? 'tap 🗺' : 'M') + ' to close';
+      if (!this.e.bigLeg.innerHTML) this.e.bigLeg.innerHTML = legendHtml(r.track, { cars: true });
+      this.drawBigMap();
+    }
+  }
+  drawBigMap() {
+    const cv = this.e.bigCv, T = this.race.track, dpr = Math.min(2, devicePixelRatio || 1);
+    const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+    if (W < 20 || H < 20) return;
+    const key = W + 'x' + H;
+    if (this.bigKey !== key) {
+      // the track is drawn once per size into an offscreen image
+      cv.width = W; cv.height = H; this.bigKey = key;
+      const base = this.bigBase = document.createElement('canvas'); base.width = W; base.height = H;
+      const bx = base.getContext('2d'), k = dpr * Math.max(.6, Math.min(1.3, Math.min(W, H) / dpr / 520));
+      const px = fitTrack(bx, T, W, H, 26 * k);
+      this.bigM = bx.getTransform();
+      drawTrack(bx, T, px / k, 'big');
+      this.bigK = k;
+    }
+    const x = cv.getContext('2d'), M = this.bigM, r = this.race, k = this.bigK;
+    x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H); x.drawImage(this.bigBase, 0, 0);
+    const P = (wx, wz) => [M.a * wx + M.c * wz + M.e, M.b * wx + M.d * wz + M.f];
+    const A = h => Math.atan2(M.b * Math.sin(h) + M.d * Math.cos(h), M.a * Math.sin(h) + M.c * Math.cos(h));
+    if (r.ghostCar && r.ghostCar.mesh.visible) { const m = r.ghostCar.mesh, [sx, sy] = P(m.position.x, m.position.z); carArrow(x, sx, sy, A(m.rotation.y), 8 * k, 'rgba(127,212,255,.85)'); }
+    const list = r.cars.filter(o => !(o.dead > 0) && !o.eliminated && !o.netHidden).sort((a, b) => (a === this.car) - (b === this.car));
+    x.font = `800 ${Math.round(12 * k)}px "Barlow Condensed", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'bottom';
+    for (const o of list) {
+      const me = o === this.car, [sx, sy] = P(o.x, o.z), sz = (me ? 13 : o.player >= 0 || o.isHuman ? 10 : 9) * k;
+      if (me) { x.beginPath(); x.arc(sx, sy, sz * 1.5, 0, 7); x.fillStyle = 'rgba(255,207,31,.25)'; x.fill(); }
+      carArrow(x, sx, sy, A(o.h), sz, me ? '#ffcf1f' : o.color, me ? '#111' : 'rgba(0,0,0,.85)');
+      const label = me ? 'YOU' : o.player >= 0 || o.isHuman ? o.name : '';
+      if (label) { x.lineWidth = 3 * k; x.strokeStyle = 'rgba(0,0,0,.75)'; x.strokeText(label.toUpperCase(), sx, sy - sz * 1.3); x.fillStyle = '#fff'; x.fillText(label.toUpperCase(), sx, sy - sz * 1.3); }
     }
   }
 

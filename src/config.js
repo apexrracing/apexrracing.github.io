@@ -6,26 +6,27 @@
 //  pw  : engine acceleration (m/s²)       vt : top speed (m/s)
 //  gr  : tyre grip multiplier              ds : downforce coefficient
 //  mass: collision weight                   dr : drift ease (0.6 stiff … 1.4 loose)
-//  price: credits to unlock (0 = owned from the start)
+//  price: credits to unlock (0 = owned from the start) · lvl: driver level needed to buy it
 export const CARS = [
-  { id: 'gt', n: 'GT Silver', d: 'Balanced all-rounder. The reference everything is measured against.', c: '#b9bdc6', s: '#2f4fd8', pw: 12.8, vt: 67, gr: 1.36, ds: .0032, mass: 1.0, dr: 1.0, len: 4.6, wd: 2, wing: 1, price: 0 },
-  { id: 'hatch', n: 'Hot Hatch', d: 'Grippy and nimble. Lower top speed, sticks to every apex.', c: '#f2b631', s: '#222222', pw: 12.4, vt: 60, gr: 1.52, ds: .002, mass: .85, dr: .9, len: 3.9, wd: 1.8, wing: 0, price: 0 },
-  { id: 'retro', n: 'Retro Coupe', d: 'Classic, forgiving and easy to drive. Great for learning.', c: '#3fb36b', s: '#f2f2f2', pw: 11.2, vt: 59, gr: 1.42, ds: .0015, mass: .95, dr: 1.1, len: 4.3, wd: 1.85, wing: 0, h: 1.05, price: 0 },
-  { id: 'bug', n: 'Bubble Bug', d: 'Rounded little classic. Playful, light and loves to slide.', c: '#e6b83f', s: '#fff2c2', pw: 10.8, vt: 58, gr: 1.4, ds: .0018, mass: .8, dr: 1.3, len: 4.1, wd: 1.82, h: 1.18, shape: 'bug', price: 3000 },
-  { id: 'muscle', n: 'Muscle V8', d: 'Heavy hitter with a huge engine. Wins every shoving match.', c: '#243b7a', s: '#f2f2f2', pw: 14.0, vt: 69, gr: 1.3, ds: .0026, mass: 1.35, dr: 1.35, len: 5, wd: 2.05, wing: 0, h: 1, price: 6000 },
-  { id: 'rally', n: 'Rally Legend', d: 'Built for gravel and ice. Keeps its grip where others slide.', c: '#1f4fa8', s: '#ffd23f', pw: 13.2, vt: 64, gr: 1.6, ds: .0025, mass: 1.0, dr: 1.15, len: 4.2, wd: 1.9, wing: 1, h: 1.15, rally: 1, price: 8000 },
-  { id: 'monster', n: 'Monster Truck', d: 'Giant wheels, giant air time. Shrugs off crashes and landings.', c: '#7a2bd8', s: '#8cff3a', pw: 12.8, vt: 62, gr: 1.32, ds: .001, mass: 1.8, dr: 1.2, len: 4.8, wd: 2.5, h: 1.6, shape: 'monster', price: 11000 },
-  { id: 'formula', n: 'Formula Z', d: 'Open-wheel missile. Huge aero grip at speed, twitchy when slow.', c: '#d8262f', s: '#ffffff', pw: 15.2, vt: 74, gr: 1.38, ds: .006, mass: .8, dr: .75, len: 4.4, wd: 1.9, wing: 1, open: 1, price: 15000 },
-  { id: 'volt', n: 'Volt Roadster', d: 'Electric wedge with instant torque and active aero.', c: '#d52d3b', s: '#f2f2f2', pw: 16.8, vt: 76, gr: 1.5, ds: .0062, mass: 1.05, dr: .9, len: 4.4, wd: 2.02, h: 1.03, wing: 0, shape: 'volt', price: 22000 },
-  { id: 'hyper', n: 'Hypercar', d: 'Low, wide, brutal. The fastest thing on four wheels.', c: '#f08c2b', s: '#111111', pw: 16.0, vt: 78, gr: 1.46, ds: .005, mass: 1.1, dr: .85, len: 4.6, wd: 2.1, wing: 1, h: .82, price: 30000 },
+  { id: 'gt', n: 'GT Silver', d: 'Balanced all-rounder. The reference everything is measured against.', c: '#b9bdc6', s: '#2f4fd8', pw: 12.8, vt: 67, gr: 1.36, ds: .0032, mass: 1.0, dr: 1.0, len: 4.6, wd: 2, wing: 1, price: 0, lvl: 1 },
+  { id: 'hatch', n: 'Hot Hatch', d: 'Grippy and nimble. Lower top speed, sticks to every apex.', c: '#f2b631', s: '#222222', pw: 12.4, vt: 60, gr: 1.52, ds: .002, mass: .85, dr: .9, len: 3.9, wd: 1.8, wing: 0, price: 0, lvl: 1 },
+  { id: 'retro', n: 'Retro Coupe', d: 'Classic, forgiving and easy to drive. Great for learning.', c: '#3fb36b', s: '#f2f2f2', pw: 11.2, vt: 59, gr: 1.42, ds: .0015, mass: .95, dr: 1.1, len: 4.3, wd: 1.85, wing: 0, h: 1.05, price: 0, lvl: 1 },
+  { id: 'bug', n: 'Bubble Bug', d: 'Rounded little classic. Playful, light and loves to slide.', c: '#e6b83f', s: '#fff2c2', pw: 10.8, vt: 58, gr: 1.4, ds: .0018, mass: .8, dr: 1.3, len: 4.1, wd: 1.82, h: 1.18, shape: 'bug', price: 3000, lvl: 2 },
+  { id: 'muscle', n: 'Muscle V8', d: 'Heavy hitter with a huge engine. Wins every shoving match.', c: '#243b7a', s: '#f2f2f2', pw: 14.0, vt: 69, gr: 1.3, ds: .0026, mass: 1.35, dr: 1.35, len: 5, wd: 2.05, wing: 0, h: 1, price: 6000, lvl: 4 },
+  { id: 'rally', n: 'Rally Legend', d: 'Built for gravel and ice. Keeps its grip where others slide.', c: '#1f4fa8', s: '#ffd23f', pw: 13.2, vt: 64, gr: 1.6, ds: .0025, mass: 1.0, dr: 1.15, len: 4.2, wd: 1.9, wing: 1, h: 1.15, rally: 1, price: 8000, lvl: 6 },
+  { id: 'monster', n: 'Monster Truck', d: 'Giant wheels, giant air time. Shrugs off crashes and landings.', c: '#7a2bd8', s: '#8cff3a', pw: 12.8, vt: 62, gr: 1.32, ds: .001, mass: 1.8, dr: 1.2, len: 4.8, wd: 2.5, h: 1.6, shape: 'monster', price: 11000, lvl: 8 },
+  { id: 'formula', n: 'Formula Z', d: 'Open-wheel missile. Huge aero grip at speed, twitchy when slow.', c: '#d8262f', s: '#ffffff', pw: 15.2, vt: 74, gr: 1.38, ds: .006, mass: .8, dr: .75, len: 4.4, wd: 1.9, wing: 1, open: 1, price: 15000, lvl: 10 },
+  { id: 'volt', n: 'Volt Roadster', d: 'Electric wedge with instant torque and active aero.', c: '#d52d3b', s: '#f2f2f2', pw: 16.8, vt: 76, gr: 1.5, ds: .0062, mass: 1.05, dr: .9, len: 4.4, wd: 2.02, h: 1.03, wing: 0, shape: 'volt', price: 22000, lvl: 13 },
+  { id: 'hyper', n: 'Hypercar', d: 'Low, wide, brutal. The fastest thing on four wheels.', c: '#f08c2b', s: '#111111', pw: 16.0, vt: 78, gr: 1.46, ds: .005, mass: 1.1, dr: .85, len: 4.6, wd: 2.1, wing: 1, h: .82, price: 30000, lvl: 16 },
 ];
 
 // Upgrades: 3 levels each, applied multiplicatively in vehicle.js
+// lvl: driver level needed for each upgrade step
 export const UPGRADES = [
-  { id: 'engine', n: 'Engine', d: '+accel & top speed', cost: [1500, 3500, 7000] },
-  { id: 'tires', n: 'Tyres', d: '+grip & less wear', cost: [1200, 3000, 6000] },
-  { id: 'nitro', n: 'Nitro', d: '+nitro power & capacity', cost: [1000, 2500, 5000] },
-  { id: 'armor', n: 'Armour', d: '+durability & ramming', cost: [800, 2000, 4500] },
+  { id: 'engine', n: 'Engine', d: '+accel & top speed', cost: [1500, 3500, 7000], lvl: [1, 3, 7] },
+  { id: 'tires', n: 'Tyres', d: '+grip & less wear', cost: [1200, 3000, 6000], lvl: [1, 3, 7] },
+  { id: 'nitro', n: 'Nitro', d: '+nitro power & capacity', cost: [1000, 2500, 5000], lvl: [1, 3, 7] },
+  { id: 'armor', n: 'Armour', d: '+durability & ramming', cost: [800, 2000, 4500], lvl: [1, 3, 7] },
 ];
 
 // Track themes drive scenery, palette, weather and surface grip.
@@ -132,6 +133,12 @@ export const CUPS = [
 
 export const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
 
+// Driver levels: XP needed for level L is (L − 1)² × 250. Every level reached pays credits;
+// cars and the higher upgrade steps need a minimum level; the custom paint mixer opens at PAINT_LVL.
+export const MAX_LEVEL = 30;
+export const PAINT_LVL = 3;
+export const levelReward = L => 750 + L * 250;
+
 export const ITEMS = {
   boost: { n: 'TURBO', color: 0xffb02e, icon: '⚡' },
   missile: { n: 'MISSILE', color: 0xff3b4e, icon: '🚀' },
@@ -140,7 +147,9 @@ export const ITEMS = {
   shock: { n: 'SHOCKWAVE', color: 0xc25cff, icon: '💥' },
 };
 
-export const BOT_NAMES = ['Blingwolf', 'Alina Kozlova', 'Gabriele Baruzzi', 'Naoto Hirosaka', 'Mia Torres', 'Jonas Weber', 'Lena Park', 'Kofi Mensah', 'Ines Duarte', 'Sven Olsen', 'Priya Nair'];
+// AI rivals are simply numbered: BOT 1 … BOT 8 (never more than 8 in any race)
+export const MAX_BOTS = 8;
+export const botName = k => 'BOT ' + (k + 1);
 export const BOT_COLORS = ['#2e7bd6', '#e8473c', '#3fb36b', '#8e44ad', '#f08c2b', '#e6e6e6', '#17a2b8', '#ff5fa2', '#c9d93a', '#5b4bd8', '#ff7a3c'];
 
 export const ACHIEVEMENTS = [
@@ -172,6 +181,8 @@ export const PHYS = {
   PIT_WIDTH: 9,
   PIT_SPEED: 80 / 3.6,
   MAX_HP: 100,
+  FUEL_RANGE: 6000,     // metres on a full tank at full throttle
+  FUEL_RESERVE: 12.5,   // % of a tank you get back after running dry (half a quarter)
   G: 9.8,
   GRAV: 1.5,            // arcade gravity multiplier (airborne fall + slope pull)
 };

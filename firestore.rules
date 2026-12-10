@@ -1,35 +1,48 @@
 rules_version = '2';
-// Apex Racing: global time-trial leaderboard + per-player cloud saves.
+// Apex Racing (public release, v3): world leaderboards + per-player cloud saves.
+// Only the v3 collections below are open. The pre-release collections (users, lb) were wiped
+// and stay closed, so an old copy of the game can never write its data back.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn(uid) { return request.auth != null && request.auth.uid == uid; }
     // 4-10 chars: letters (incl. accented), digits, space . _ - (no leading/trailing space)
     function validName(n) { return n is string && n.matches('^[A-Za-z0-9À-ÿ_.-][A-Za-z0-9À-ÿ _.-]{2,8}[A-Za-z0-9À-ÿ_.-]$'); }
+    function validCar(d) { return d.car is string && d.car.size() <= 24 && d.c is string && d.c.size() <= 9 && d.at == request.time; }
 
-    // lb/{trackKey}/times/{uid}: one row per player per track = their best time-trial lap
-    match /lb/{track}/times/{uid} {
+    // laps/{trackId}/rows/{uid}: one row per player per track = their best lap (any mode)
+    match /laps/{track}/rows/{uid} {
       function validRow() {
         let d = request.resource.data;
         return d.keys().hasOnly(['name', 't', 'car', 'c', 'at']) && d.keys().hasAll(['name', 't', 'car', 'c', 'at'])
-          && validName(d.name)
-          && d.t is number && d.t >= 5 && d.t < 1800
-          && d.car is string && d.car.size() <= 24
-          && d.c is string && d.c.size() <= 9
-          && d.at == request.time
-          && track.size() <= 40;
+          && validName(d.name) && d.t is number && d.t >= 5 && d.t < 1800 && validCar(d) && track.size() <= 40;
       }
       allow read: if true;
       allow create: if signedIn(uid) && validRow();
-      // a row can only get faster (same time is allowed so a name change can be saved)
+      // a row can only get faster (the same time is allowed so a name change can be saved)
       allow update: if signedIn(uid) && validRow() && request.resource.data.t <= resource.data.t;
       allow delete: if signedIn(uid);
     }
 
-    // users/{uid}: the player's profile (JSON string), readable/writable only by that player
-    match /users/{uid} {
+    // drift/{trackId}/rows/{uid}: best single-lap Drift Attack score
+    match /drift/{track}/rows/{uid} {
+      function validRow() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['name', 's', 'car', 'c', 'at']) && d.keys().hasAll(['name', 's', 'car', 'c', 'at'])
+          && validName(d.name) && d.s is int && d.s > 0 && d.s < 10000000 && validCar(d) && track.size() <= 40;
+      }
+      allow read: if true;
+      allow create: if signedIn(uid) && validRow();
+      // a row can only get higher
+      allow update: if signedIn(uid) && validRow() && request.resource.data.s >= resource.data.s;
+      allow delete: if signedIn(uid);
+    }
+
+    // players/{uid}: the player's profile (JSON string + revision), readable/writable only by that player
+    match /players/{uid} {
       allow read, delete: if signedIn(uid);
-      allow write: if signedIn(uid) && request.resource.data.keys().hasOnly(['p', 'at'])
-        && request.resource.data.p is string && request.resource.data.p.size() < 400000;
+      allow write: if signedIn(uid) && request.resource.data.keys().hasOnly(['p', 'r', 'at'])
+        && request.resource.data.p is string && request.resource.data.p.size() < 600000
+        && request.resource.data.r is number;
       match /ghosts/{track} {
         allow read, delete: if signedIn(uid);
         allow write: if signedIn(uid) && request.resource.data.keys().hasOnly(['g', 't', 'at'])

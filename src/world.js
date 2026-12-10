@@ -380,6 +380,28 @@ export function buildWorld(track, opts) {
   }
 
   // ── scenery ──
+  // plan-view check that a footprint of radius R stays off every road surface (both routes of
+  // a split, shoulders, pit lane, any other pass of the track and decks above or below) with a
+  // margin. Samples within skipN of skipI are ignored (the road an object belongs to, e.g. a
+  // pier under its own deck or a lamp beside its own kerb).
+  let extMax = 0;
+  for (let i = 0; i < N; i++) extMax = Math.max(extMax, -track.leftLimit(i), track.rightLimit(i));
+  const hdA = track.hd, stp = track.step;
+  function roadClear(x, z, R, skipI = -1, skipN = 0, margin = 2) {
+    const reach = R + extMax + margin + stp;
+    const c0x = Math.floor((x - reach) / CELL), c1x = Math.floor((x + reach) / CELL), c0z = Math.floor((z - reach) / CELL), c1z = Math.floor((z + reach) / CELL);
+    for (let cx = c0x; cx <= c1x; cx++) for (let cz = c0z; cz <= c1z; cz++) {
+      const l = hash.get(cx + ',' + cz); if (!l) continue;
+      for (const i of l) {
+        if (skipI >= 0) { let di = Math.abs(i - skipI); di = Math.min(di, N - di); if (di <= skipN) continue; }
+        const dx = x - xs[i], dz = z - zs[i];
+        if (Math.abs(dx * Math.sin(hdA[i]) + dz * Math.cos(hdA[i])) > stp * .5 + R) continue;
+        const lat = dx * rx[i] + dz * rz[i];
+        if (lat > track.leftLimit(i) - R - margin && lat < track.rightLimit(i) + R + margin) return false;
+      }
+    }
+    return true;
+  }
   const corridor = (x, z, min) => { const r = terrainAt(x, z); return r.d > min ? r : null; };
   const scatter = (count, minD, maxD, fn) => {
     let placed = 0, tries = 0;
@@ -388,7 +410,7 @@ export function buildWorld(track, opts) {
       const i = Math.floor(rng() * N), side = rng() < .5 ? -1 : 1;
       const lat = side * (W / 2 + minD + rng() * (maxD - minD)) + (side > 0 ? track.pitBlend[i] * PHYS.PIT_WIDTH : 0);
       const x = xs[i] + rx[i] * lat + (rng() - .5) * 8, z = zs[i] + rz[i] * lat + (rng() - .5) * 8;
-      const r = corridor(x, z, minD - 2); if (!r) continue;
+      const r = corridor(x, z, minD - 2); if (!r || !roadClear(x, z, 1.5)) continue;
       if (fn(x, r.h, z, i, r) !== false) placed++;
     }
   };
@@ -410,7 +432,7 @@ export function buildWorld(track, opts) {
     const s = .8 + rng() * .8, ry = rng() * 6.28;
     (rng() < .5 && (track.def.theme === 'park' || th.extra === 'jungle') ? trees2 : trees).push({ x, y: y - .2, z, s, ry });
   });
-  scatter(Math.round(220 * Q), 10, 260, (x, y, z) => { if (th.seaSide && y < -2) return false; rocks.push({ x, y: y - .3, z, s: 1 + rng() * 3, sy: (.5 + rng() * .8) * (1 + rng() * 2), ry: rng() * 6, rx: rng() * .4 }); });
+  scatter(Math.round(220 * Q), 10, 260, (x, y, z) => { if (th.seaSide && y < -2) return false; const s = 1 + rng() * 3; if (!roadClear(x, z, s * 1.6)) return false; rocks.push({ x, y: y - .3, z, s, sy: (.5 + rng() * .8) * (1 + rng() * 2), ry: rng() * 6, rx: rng() * .4 }); });
 
   const treeKit = makeTreeKit(th.trees, night);
   for (const part of treeKit) inst(part.geo, part.mat, trees);
@@ -419,9 +441,9 @@ export function buildWorld(track, opts) {
   if (th.trees !== 'none') {
     const isl = [];
     for (let i = 0; i < N; i += 5) {
-      const r = track.island(i); if (!r || r[1] - r[0] < 9) continue;
+      const r = track.island(i); if (!r || r[1] - r[0] < 11) continue;
       for (let k = 0; k < 2; k++) {
-        const lat = r[0] + 2.5 + rng() * (r[1] - r[0] - 5), p = track.pos(i, lat);
+        const lat = r[0] + 3.5 + rng() * (r[1] - r[0] - 7), p = track.pos(i, lat);
         isl.push({ x: p.x, y: heightAt(p.x, p.z) - .2, z: p.z, s: .6 + rng() * .5, ry: rng() * 6 });
       }
     }
@@ -436,6 +458,7 @@ export function buildWorld(track, opts) {
     for (let s = -2; s <= 2; s++) {
       const i = (s * 14 + N) % N, lat = track.leftLimit(i) - 9;
       const x = xs[i] + rx[i] * lat, z = zs[i] + rz[i] * lat, y = yAt(i, track.leftLimit(i));
+      if (!roadClear(x, z, 14, i, Math.ceil(40 / stp), 1)) continue;
       stand.push({ x, y: y + 2.5, z, sx: 12, sy: 6, sz: 26, ry: track.hd[i] });
       roof.push({ x: x - rx[i] * 2, y: y + 9, z: z - rz[i] * 2, sx: 16, sy: .4, sz: 27, ry: track.hd[i] });
       for (let r = 0; r < 4; r++) for (let c = 0; c < 18; c++) {
@@ -455,6 +478,7 @@ export function buildWorld(track, opts) {
     const gar = [], door = [];
     for (let k = track.pit.full0; k <= track.pit.full1; k += 8) {
       const i = k % N, lat = track.rightLimit(i) + 6;
+      if (!roadClear(xs[i] + rx[i] * lat, zs[i] + rz[i] * lat, 9, i, Math.ceil(30 / stp), 1)) continue;
       gar.push({ x: xs[i] + rx[i] * lat, y: yAt(i, track.rightLimit(i)) + 2.5, z: zs[i] + rz[i] * lat, sx: 10, sy: 5.5, sz: 16.4, ry: track.hd[i] });
       const dl = lat - 5.05;
       door.push({ x: xs[i] + rx[i] * dl, y: yAt(i, track.rightLimit(i)) + 2, z: zs[i] + rz[i] * dl, sx: .1, sy: 3.6, sz: 11, ry: track.hd[i], c: new T.Color(0x1a1d24) });
@@ -493,6 +517,8 @@ export function buildWorld(track, opts) {
         if ((i / Math.round(36 / track.step)) % 2 === (side > 0 ? 0 : 1)) continue;
         const lat = side < 0 ? track.leftLimit(i) - 1 : track.rightLimit(i) + 1;
         const x = xs[i] + rx[i] * lat, z = zs[i] + rz[i] * lat, y = yAt(i, lat);
+        // not on another road, not under (or over) a bridge deck
+        if (!roadClear(x - rx[i] * side * .8, z - rz[i] * side * .8, 1.8, i, Math.ceil(14 / stp), .5)) continue;
         poles.push({ x, y: y + 4, z, sx: .25, sy: 8, sz: .25 });
         const hx = x - rx[i] * side * 1.6, hz = z - rz[i] * side * 1.6;
         heads.push({ x: hx, y: y + 8, z: hz, sx: 1.4, sy: .25, sz: .7, ry: track.hd[i] });
@@ -521,8 +547,9 @@ export function buildWorld(track, opts) {
     const mats = [0, 1, 2].map(k => new T.MeshStandardMaterial({ map: winTex, emissive: 0xffffff, emissiveMap: winTex, emissiveIntensity: .9, roughness: .5, metalness: .3 }));
     const blds = [[], [], []];
     scatter(Math.round(420 * Q), 18, 260, (x, y, z) => {
-      const h = 18 + rng() ** 2 * 120, w = 14 + rng() * 22;
-      blds[Math.floor(rng() * 3)].push({ x, y: h / 2 - .5, z, sx: w, sy: h, sz: 14 + rng() * 22, ry: Math.round(rng() * 4) * Math.PI / 2 + (rng() - .5) * .3 });
+      const h = 18 + rng() ** 2 * 120, w = 14 + rng() * 22, d = 14 + rng() * 22;
+      if (!roadClear(x, z, Math.hypot(w, d) / 2, -1, 0, 3)) return false;
+      blds[Math.floor(rng() * 3)].push({ x, y: h / 2 - .5, z, sx: w, sy: h, sz: d, ry: Math.round(rng() * 4) * Math.PI / 2 + (rng() - .5) * .3 });
     });
     blds.forEach((l, k) => inst(new T.BoxGeometry(1, 1, 1), mats[k], l));
     // neon signs
@@ -534,8 +561,9 @@ export function buildWorld(track, opts) {
   function buildMesas() {
     const mesas = [];
     scatter(Math.round(110 * Q), 45, 320, (x, y, z) => {
-      const h = 30 + rng() * 90, r = 14 + rng() * 34;
-      mesas.push({ x, y: y + h / 2 - 3, z, sx: r, sy: h, sz: r * (.6 + rng() * .8), ry: rng() * 6 });
+      const h = 30 + rng() * 90, r = 14 + rng() * 34, rz2 = r * (.6 + rng() * .8);
+      if (!roadClear(x, z, Math.max(r, rz2), -1, 0, 4)) return false;
+      mesas.push({ x, y: y + h / 2 - 3, z, sx: r, sy: h, sz: rz2, ry: rng() * 6 });
     });
     const strata = tex(64, 256, (x, w, h) => { for (let y = 0; y < h; y += 4) { const v = 140 + Math.random() * 60; x.fillStyle = `rgb(${v + 40},${v * .55},${v * .35})`; x.fillRect(0, y, w, 4); } });
     strata.wrapS = T.RepeatWrapping;
@@ -544,9 +572,12 @@ export function buildWorld(track, opts) {
   function buildPeaks(snowy) {
     const peaks = [];
     for (let k = 0; k < 26; k++) {
-      const a = k / 26 * Math.PI * 2 + rng() * .2, d = b.size * .7 + 500 + rng() * 500;
-      const x = b.cx + Math.cos(a) * d, z = b.cz + Math.sin(a) * d, h = 220 + rng() * 380;
-      peaks.push({ x, y: heightAt(x, z) + h / 2 - 20, z, sx: h * (.7 + rng() * .5), sy: h, sz: h * (.7 + rng() * .5), ry: rng() * 6 });
+      for (let t = 0; t < 8; t++) {
+        const a = k / 26 * Math.PI * 2 + rng() * .2, d = b.size * .7 + 500 + rng() * 500 + t * 120;
+        const x = b.cx + Math.cos(a) * d, z = b.cz + Math.sin(a) * d, h = 220 + rng() * 380, sx = h * (.7 + rng() * .5), sz = h * (.7 + rng() * .5);
+        if (!roadClear(x, z, Math.max(sx, sz), -1, 0, 30)) continue; // a cone never reaches the road
+        peaks.push({ x, y: heightAt(x, z) + h / 2 - 20, z, sx, sy: h, sz, ry: rng() * 6 }); break;
+      }
     }
     const g = new T.ConeGeometry(1, 1, 9, 4);
     const pc = [], gp = g.attributes.position;
@@ -569,7 +600,7 @@ export function buildWorld(track, opts) {
   }
   function buildIce() {
     const spikes = [];
-    scatter(Math.round(120 * Q), 10, 160, (x, y, z) => { spikes.push({ x, y: y + 2, z, sx: 1 + rng() * 2, sy: 4 + rng() * 9, sz: 1 + rng() * 2, rx: (rng() - .5) * .5, rz: (rng() - .5) * .5 }); });
+    scatter(Math.round(120 * Q), 10, 160, (x, y, z) => { if (!roadClear(x, z, 3.5)) return false; spikes.push({ x, y: y + 2, z, sx: 1 + rng() * 2, sy: 4 + rng() * 9, sz: 1 + rng() * 2, rx: (rng() - .5) * .5, rz: (rng() - .5) * .5 }); });
     inst(new T.ConeGeometry(1, 1, 5), new T.MeshPhysicalMaterial({ color: 0xa8e4ff, roughness: .05, transmission: .4, transparent: true, opacity: .85, emissive: 0x1a4a6a, flatShading: true }), spikes);
   }
   function buildCoast() {
@@ -589,6 +620,7 @@ export function buildWorld(track, opts) {
     const steps = [], tops = [], cols = [];
     scatter(Math.round(26 * Q), 40, 200, (x, y, z) => {
       const base = 24 + rng() * 30, n = 4 + Math.floor(rng() * 3), ry = rng() * 6;
+      if (!roadClear(x, z, base * .72, -1, 0, 3)) return false;
       for (let k = 0; k < n; k++) { const s2 = base * (1 - k / (n + 1)); steps.push({ x, y: y + k * 4 + 2, z, sx: s2, sy: 4, sz: s2, ry }); }
       tops.push({ x, y: y + n * 4 + 3, z, sx: base * .22, sy: 6, sz: base * .22, ry });
     });
@@ -616,10 +648,10 @@ export function buildWorld(track, opts) {
     const baseM = lam(0xd8dce4, { metalness: .4, roughness: .5 }), panelM = new T.MeshStandardMaterial({ color: 0x1a2a6a, metalness: .6, roughness: .25, emissive: 0x0a1440 });
     const domes = [], rings = [], panels = [], masts = [], beacons = [];
     scatter(Math.round(40 * Q), 25, 180, (x, y, z) => {
-      const r = 6 + rng() * 12; domes.push({ x, y, z, s: r }); rings.push({ x, y: y + .4, z, sx: r * 1.08, sy: .8, sz: r * 1.08 });
+      const r = 6 + rng() * 12; if (!roadClear(x, z, r * 1.1 + 1.5, -1, 0, 2)) return false; domes.push({ x, y, z, s: r }); rings.push({ x, y: y + .4, z, sx: r * 1.08, sy: .8, sz: r * 1.08 });
       if (rng() < .6) { masts.push({ x: x + r, y: y + 7, z, sx: .3, sy: 14, sz: .3 }); beacons.push({ x: x + r, y: y + 14.4, z, s: .6 }); }
     });
-    scatter(Math.round(60 * Q), 12, 120, (x, y, z) => { panels.push({ x, y: y + 1.6, z, sx: 6, sy: .15, sz: 3, rx: -.5, ry: rng() * 6 }); });
+    scatter(Math.round(60 * Q), 12, 120, (x, y, z) => { if (!roadClear(x, z, 3.6)) return false; panels.push({ x, y: y + 1.6, z, sx: 6, sy: .15, sz: 3, rx: -.5, ry: rng() * 6 }); });
     inst(new T.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), domeM, domes, false);
     inst(new T.CylinderGeometry(1, 1, 1, 24), baseM, rings);
     inst(new T.BoxGeometry(1, 1, 1), panelM, panels); inst(new T.BoxGeometry(1, 1, 1), baseM, masts);
@@ -632,6 +664,7 @@ export function buildWorld(track, opts) {
       const i = Math.floor((k + .5) / 8 * N), side = k % 2 ? 1 : -1;
       const lat = side < 0 ? track.leftLimit(i) - 3 : track.rightLimit(i) + 3;
       const x = xs[i] + rx[i] * lat, z = zs[i] + rz[i] * lat, y = yAt(i, lat);
+      if (!roadClear(x, z, 7.5, i, Math.ceil(24 / stp), 1)) continue;
       const t = tex(256, 96, (c, w, h) => {
         const hue = (k * 57) % 360; c.fillStyle = `hsl(${hue},80%,50%)`; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = 'bold 40px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(ads[k % ads.length], w / 2, h / 2 + 2);
       }, false);
@@ -660,7 +693,7 @@ export function buildWorld(track, opts) {
       girders.push({ x: xs[i], y: ys[i] - 1.1, z: zs[i], sx: W + 3, sy: 1.6, sz: track.step * 2 + .05, ry: hd });
       if (i % 8 === 0) for (const lat of [-W / 2 - 1, W / 2 + 1]) {
         const x = xs[i] + rx[i] * lat, z = zs[i] + rz[i] * lat, r = terrainAt(x, z);
-        if (r.d < 2.5) continue; // never on the road below
+        if (!roadClear(x, z, 1.4, i, 30, 1)) continue; // never on the road below
         const top = yAt(i, lat) - 1.6;
         if (top - r.h > 1.5) piers.push({ x, y: (top + r.h) / 2, z, sx: 1.6, sy: top - r.h, sz: 2.2, ry: hd });
       }
@@ -674,7 +707,7 @@ export function buildWorld(track, opts) {
     for (let i = 0; i < N; i += 10) {
       for (const lat of [-W / 2 + .5, W / 2 - .5]) {
         const x = xs[i] + rx[i] * lat, z = zs[i] + rz[i] * lat, r = terrainAt(x, z);
-        if (r.d < 2.5 && Math.abs(r.h - (yAt(i, lat) - .35)) < 1) continue;
+        if (!roadClear(x, z, .9, i, 30, 1)) continue; // never on another pass of the road
         const top = yAt(i, lat) - 2.8;
         if (top - r.h > 2) more.push({ x, y: (top + r.h) / 2, z, sx: 1.3, sy: top - r.h, sz: 1.3 });
       }

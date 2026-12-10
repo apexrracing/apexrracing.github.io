@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { CARS, TRACKS, THEMES, DIFFICULTY, BOT_NAMES, BOT_COLORS, PHYS } from './config.js';
+import { CARS, TRACKS, THEMES, DIFFICULTY, BOT_COLORS, PHYS, MAX_BOTS, botName } from './config.js';
 import { buildTrack } from './track.js';
 import { buildWorld } from './world.js';
 import { Car, collideCars } from './vehicle.js';
@@ -17,7 +17,7 @@ import { EngineSound, sfx, music } from './audio.js';
 import { readControls } from './input.js';
 import { safeName, safeCar } from './net.js';
 import { ghostify, buildCar } from './carModels.js';
-import { recordTrialLap } from './cloud.js';
+import { recordLap, recordDrift, pushGhost } from './cloud.js';
 import { clamp, wrapAngle, rnd, damp, ordinal, fmtTime, hashStr } from './utils.js';
 
 const T = THREE;
@@ -36,7 +36,7 @@ class ChaseCam {
       const tp = new T.Vector3(c.x + Math.sin(a) * R, c.y + 3 + (s.orbitH || 0), c.z + Math.cos(a) * R);
       this.pos.lerp(tp, this.init ? Math.min(1, dt * 3) : 1); this.init = true;
       cam.position.copy(this.pos); cam.lookAt(c.x, c.y + 1, c.z);
-      cam.fov = 55; cam.updateProjectionMatrix(); return;
+      cam.fov = 55 + (this.extraFov || 0); cam.updateProjectionMatrix(); return;
     }
     const sp = c.sp, big = c.def.shape === 'monster' ? 1.35 : 1;
     let back, up, ahead, lookUp;
@@ -63,7 +63,7 @@ class ChaseCam {
     cam.lookAt(lx, c.y + lookUp, lz);
     if (this.mode === 2) cam.rotateZ(-(c.susR || 0) * 1.5);
     const boost = c.nitroOn || c.boostT > 0;
-    const tf = 66 + clamp(sp * .26, 0, 26) + (boost ? 9 : 0);
+    const tf = 66 + clamp(sp * .26, 0, 26) + (boost ? 9 : 0) + (this.extraFov || 0);
     this.fov = damp(this.fov, tf, 4, dt);
     cam.fov = this.fov; cam.updateProjectionMatrix();
   }
@@ -99,12 +99,11 @@ export class Race {
 
     // cars
     this.cars = []; this.humans = [];
-    const nBots = cfg.mode === 'trial' || cfg.mode === 'drift' || cfg.mode === 'tutorial' ? 0 : cfg.bots;
+    const nBots = cfg.mode === 'trial' || cfg.mode === 'drift' || cfg.mode === 'tutorial' ? 0 : clamp(cfg.bots | 0, 0, MAX_BOTS);
     const total = nBots + cfg.players.length;
     const humanSlots = this.split ? [Math.max(0, total - 2), Math.max(1, total - 1)] : [Math.min(nBots, cfg.cup ? Math.max(0, total - 3) : Math.min(5, nBots))];
     const botPool = CARS.map((_, i) => i).filter(i => !cfg.players.some(p => CARS[i].id === p.carId));
     for (let i = botPool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [botPool[i], botPool[j]] = [botPool[j], botPool[i]]; }
-    const names = [...BOT_NAMES].sort(() => rnd() - .5);
     let bot = 0;
     if (cfg.online) this.buildNetCars();
     else for (let k = 0; k < total; k++) {
@@ -119,7 +118,7 @@ export class Race {
         const d = ro ? CARS.find(x => x.id === ro.carId) : CARS[botPool[bot % botPool.length]];
         const lvl = Math.min(3, (cfg.diff ?? 1));
         const up = { engine: lvl, tires: lvl, nitro: lvl, armor: lvl };
-        car = new Car(d, { name: ro ? ro.name : names[bot % names.length], color: ro ? ro.color : BOT_COLORS[bot % BOT_COLORS.length], stripe: ro ? ro.stripe : ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][bot % 4], upgrades: up, ai: true, number: 2 + bot + 10 });
+        car = new Car(d, { name: ro ? ro.name : botName(bot), color: ro ? ro.color : BOT_COLORS[bot % BOT_COLORS.length], stripe: ro ? ro.stripe : ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][bot % 4], upgrades: up, ai: true, number: 2 + bot + 10 });
         car.ai = new AIDriver(car, this.track, this.diff, .975 + rnd() * .05 + (bot === 0 ? .01 : 0));
         bot++;
       }
@@ -137,9 +136,9 @@ export class Race {
     if (this.mode === 'trial') this.setupGhost();
     // cameras, HUD, audio
     this.views = this.humans.map((car, i) => {
-      const cam = new ChaseCam(); cam.mode = settings.camera || 0;
+      const cam = new ChaseCam(); cam.mode = settings.camera || 0; cam.extraFov = this.split ? 12 : 0;
       const hud = new HUD(this.app.hudRoot, this, car, { split: this.split, units: settings.units, wear: this.wear, items: !!this.items, mode: this.mode });
-      const eng = new EngineSound(this.split ? (i === 0 ? -.35 : .35) : 0);
+      const sh = car.def.shape, eng = new EngineSound(this.split ? (i === 0 ? -.35 : .35) : 0, car.def.id === 'volt' ? 'electric' : sh === 'monster' || car.def.id === 'muscle' ? 'big' : ['hatch', 'bug', 'retro', 'rally'].includes(car.def.id) ? 'four' : ['formula', 'hyper'].includes(car.def.id) ? 'scream' : 'v8');
       return { car, cam, hud, eng, intro: 0, lookBack: false };
     });
     // headlights for night races
@@ -312,6 +311,11 @@ export class Race {
         if (airT > .5 && this.track.env[c.li] > 0) this.app.achieve('shortcut');
       }
     };
+    car.onFuelOut = (c, what) => {
+      if (c.player < 0) return;
+      if (what === 'out') { this.notify(c, 'OUT OF FUEL!', 'bad'); sfx.sputter(); }
+      else this.notify(c, 'RESERVE TANK · PIT FOR FUEL', 'good');
+    };
     car.onPad = c => { if (c.player >= 0) { sfx.boost(1); const v = this.views[c.player]; v.cam.shake = Math.max(v.cam.shake, .15); } };
     car.onDriftLevel = (c, lvl) => { if (c.player >= 0) sfx.driftTick(lvl); };
     car.onMiniTurbo = (c, lvl) => {
@@ -319,7 +323,7 @@ export class Race {
       if (c.player >= 0) { sfx.boost(lvl); if (lvl >= 3) this.app.achieve('drift3'); this.notify(c, ['', 'MINI TURBO', 'SUPER TURBO', 'ULTRA TURBO'][lvl], 'boost'); }
       if (this.mode === 'drift') this.driftBank(c);
     };
-    car.onDriftStart = c => { if (this.mode === 'drift') { const d = this.drift[c.player] ||= { total: 0, cur: 0, combo: 1, lastEnd: -9 }; d.cur = 0; if (this.time - d.lastEnd > 2.5) d.combo = 1; } };
+    car.onDriftStart = c => { if (this.mode === 'drift') { const d = this.drift[c.player] ||= { total: 0, cur: 0, combo: 1, lastEnd: -9, lap: 0 }; d.cur = 0; if (this.time - d.lastEnd > 2.5) d.combo = 1; } };
   }
 
   setupGhost() {
@@ -333,7 +337,7 @@ export class Race {
       this.scene.add(m); this.ghostCar = { mesh: m };
     }
   }
-  trackKey() { return TRACKS[this.cfg.track].id + 'F'; }
+  trackKey() { return TRACKS[this.cfg.track].id; }
 
   ghostDelta(c) {
     if (!this.ghostBest || c.lap < 1) return null;
@@ -382,7 +386,10 @@ export class Race {
     // inputs
     for (const v of this.views) {
       const c = v.car;
-      const ctl = this.inputBlocked ? { steer: 0, throttle: 0, brake: 0, drift: 0, nitro: 0, item: 0, camera: 0, reset: 0, look: 0 } : readControls(c.player, this.split);
+      let ctl = this.inputBlocked ? { steer: 0, throttle: 0, brake: 0, drift: 0, nitro: 0, item: 0, camera: 0, reset: 0, look: 0, map: 0 } : readControls(c.player, this.split);
+      if (ctl.map) this.toggleMap(v);
+      // while the full map is open the car stops (the race keeps running for everyone else)
+      if (v.mapOpen && !c.finished && !c.eliminated) ctl = { ...ctl, steer: 0, throttle: 0, brake: 1, drift: 0, nitro: 0, item: 0, reset: 0, look: 0 };
       v.lookBack = !!ctl.look; v.ctl = ctl;
       if (ctl.camera) v.cam.mode = (v.cam.mode + 1) % 3;
       if (!this.started) { c.ctl.steer = ctl.steer; c.ctl.analog = ctl.analog; continue; }
@@ -408,11 +415,12 @@ export class Race {
       if (c.eliminated) continue;
       if (c.remote) { c.prog = c.finished ? 1e7 - c.finishTime : c.lap * this.track.L + (c.li + c.lt) * this.track.step; continue; }
       for (const k of ['boostT', 'spinT', 'shieldT', 'slowT', 'inv', 'resetCD']) if (c[k] > 0) c[k] = Math.max(0, c[k] - dt);
-      if (c.dead > 0) { c.dead -= dt; if (c.dead <= 0) { c.respawnAt(this.track, c.li); } continue; }
+      if (c.dead > 0) { c.dead -= dt; if (c.dead <= 0) { c.respawnAt(this.track, c.li); if (this.mode === 'trial') c.hp = PHYS.MAX_HP; } continue; }
       if (c.hp <= 0) { this.wreck(c); continue; }
-      // laps
+      // laps: a lap only counts when the car went through all four quarters of the track
+      c.cp = (c.cp || 0) | 1 << Math.min(3, Math.floor(c.li * 4 / this.track.N));
       if (c.crossedLine === 1) this.lapDone(c);
-      else if (c.crossedLine === -1) c.lap--;
+      else if (c.crossedLine === -1) { c.lap--; c.cp = 0; }
       c.crossedLine = 0;
       c.prog = c.finished ? 1e7 - c.finishTime : c.lap * this.track.L + (c.li + c.lt) * this.track.step;
       // wrong way
@@ -437,7 +445,7 @@ export class Race {
       }
       // drift scoring
       if (this.mode === 'drift' && c.player >= 0 && c.drifting) {
-        const d = this.drift[c.player] ||= { total: 0, cur: 0, combo: 1, lastEnd: -9 };
+        const d = this.drift[c.player] ||= { total: 0, cur: 0, combo: 1, lastEnd: -9, lap: 0 };
         const ang = Math.abs(Math.atan2(c.vl, Math.max(1, c.vf)));
         d.cur += dt * c.sp * (8 + ang * 40) * (1 + c.driftLevel * .25);
       }
@@ -484,7 +492,7 @@ export class Race {
       v.cam.update(dt, watch || c, s);
       const boosting = c.nitroOn || c.boostT > 0;
       if (c.dead > 0 || c.eliminated) v.eng.silence();
-      else v.eng.update(c.sp, c.vmax, this.started ? c.ctl.throttle : c.ctl.throttle * 1.0, c.slip * (c.air ? 0 : 1), boosting, dt, c.air || !this.started);
+      else v.eng.update(c.sp, c.vmax, c.fuelOut ? 0 : c.ctl.throttle, c.slip * (c.air ? 0 : 1), boosting, dt, c.air || !this.started);
       v.hud.update(dt);
     }
     this.world.update(this.time + (5.4 - this.cd), dt, this.views[0].cam.cam);
@@ -507,6 +515,8 @@ export class Race {
     }
     music.setIntensity(this.humans.some(h => this.laps !== Infinity && h.lap === this.laps) ? 1.5 : 1);
   }
+
+  toggleMap(v, open = !v.mapOpen) { v.mapOpen = open; v.hud.setMap(open); }
 
   // online: once we're out (finished or eliminated), follow a player who is still racing.
   // ← / → (or the on-screen arrows) switch between them.
@@ -573,22 +583,33 @@ export class Race {
   }
 
   lapDone(c) {
-    if (c.lap >= 1) {
+    const valid = c.cp === 15; c.cp = 1;
+    if (c.lap >= 1 && valid) {
       const t = this.time - c.lapStart;
       c.last = t;
       const isBest = t < c.best; c.best = Math.min(c.best, t);
-      if (c.player >= 0) {
-        const gb = this.app.profile.best[this.trackKey()];
-        if (this.mode !== 'drift' && this.mode !== 'tutorial' && (gb == null || t < gb)) { this.app.profile.best[this.trackKey()] = t; this.newRecord = true; this.notify(c, 'NEW TRACK RECORD  ' + fmtTime(t), 'gold'); sfx.bestLap(); }
+      // records count from every mode (tutorial excepted) for the profile's driver (P1)
+      if (c.player === 0 && this.mode !== 'tutorial' && this.mode !== 'drift' && t > this.track.L / 200) {
+        const p0 = this.cfg.players[0];
+        if (recordLap(this.trackKey(), t, { id: p0.carId, c: p0.color })) { this.newRecord = true; this.app.save(); this.notify(c, 'NEW TRACK RECORD  ' + fmtTime(t), 'gold'); sfx.bestLap(); }
         else if (isBest && c.lap > 1) this.notify(c, 'FASTEST LAP  ' + fmtTime(t), 'good');
-        if (this.mode === 'trial') {
-          this.ghostLap(c, t);
-          // global leaderboard: only clean solo time-trial laps that are physically possible
-          const p0 = this.cfg.players[0];
-          if (!this.cfg.online && t > this.track.L / 200) recordTrialLap(this.trackKey(), +t.toFixed(3), { id: p0.carId, c: p0.color });
-        }
+      } else if (c.player >= 0 && isBest && c.lap > 1) this.notify(c, 'FASTEST LAP  ' + fmtTime(t), 'good');
+      if (c.player >= 0 && this.mode === 'trial') this.ghostLap(c, t);
+      // drift attack: the score banked during this lap is the lap score
+      if (c.player >= 0 && this.mode === 'drift') {
+        const d = this.drift[c.player] ||= { total: 0, cur: 0, combo: 1, lastEnd: -9, lap: 0 };
+        const ls = Math.round(d.lap || 0); d.lap = 0;
+        d.bestLap = Math.max(d.bestLap || 0, ls);
+        if (ls > 0) this.notify(c, 'LAP SCORE  ' + ls.toLocaleString('en-US'), 'good');
+        if (c.player === 0 && ls > 0) { const p0 = this.cfg.players[0]; if (recordDrift(this.trackKey(), ls, { id: p0.carId, c: p0.color })) { this.newRecord = true; this.app.save(); this.notify(c, 'NEW DRIFT RECORD', 'gold'); } }
       }
+    } else if (c.lap >= 1 && c.player >= 0) {
+      this.notify(c, 'LAP NOT COUNTED', 'bad');
+      if (this.mode === 'drift' && this.drift[c.player]) this.drift[c.player].lap = 0;
+      if (this.mode === 'trial') this.ghostRec = [];
     }
+    // time trial: every lap starts with a fresh car (nitro carries over)
+    if (this.mode === 'trial' && c.lap >= 1) { c.hp = PHYS.MAX_HP; }
     c.lap++; c.lapStart = this.time;
     if (c.lap > this.laps) { this.finishCar(c); return; }
     if (c.player >= 0 && this.laps !== Infinity) {
@@ -596,7 +617,6 @@ export class Race {
       if (c.lap === this.laps && this.laps > 1) { v.hud.banner('FINAL LAP', '', 2); sfx.finalLap(); }
       else if (c.lap > 1) { v.hud.banner('LAP ' + c.lap, '/ ' + this.laps, 1.4); sfx.lap(); }
     }
-    if (c.ai && this.wear && c.ai.wantPit === false) { /* AI pit decisions live in ai.js */ }
   }
 
   finishCar(c) {
@@ -647,7 +667,7 @@ export class Race {
   driftBank(c) {
     const d = this.drift[c.player]; if (!d || d.cur <= 0) return;
     const pts = d.cur * d.combo;
-    d.total += pts; d.lastEnd = this.time;
+    d.total += pts; d.lap = (d.lap || 0) + pts; d.lastEnd = this.time;
     this.notify(c, `+${Math.round(pts).toLocaleString()}  DRIFT`, 'gold');
     d.combo = Math.min(5, d.combo + .5); d.cur = 0;
     if (d.total >= 50000) this.app.achieve('drift50k');
@@ -685,7 +705,7 @@ export class Race {
       this.ghostRef = { t, car: p.carId, c: p.color, s: p.stripe, f: rec };
       this.ghostBest = rec;
       this.app.profile.ghosts[this.trackKey()] = this.ghostRef;
-      this.app.save();
+      this.app.save(); pushGhost(this.trackKey());
       if (!this.ghostCar) { const d = CARS.find(x => x.id === p.carId); const m = ghostify(buildCar(d, p.color, p.stripe)); this.scene.add(m); this.ghostCar = { mesh: m }; }
       if (prev) this.notify(c, 'GHOST BEATEN!', 'gold');
     }
@@ -709,16 +729,17 @@ export class Race {
     return {
       mode: this.mode, track: this.cfg.track, laps: this.laps, diff: this.cfg.diff, rows, split: this.split, online: this.online,
       drift: this.mode === 'drift' ? Object.fromEntries(Object.entries(this.drift).map(([k, v]) => [k, Math.round(v.total)])) : null,
+      driftLap: this.mode === 'drift' ? Object.fromEntries(Object.entries(this.drift).map(([k, v]) => [k, Math.round(v.bestLap || 0)])) : null,
       newRecord: !!this.newRecord, trackKey: this.trackKey(), statDelta: this.statDelta, distance: this.humans[0] ? this.humans[0].prog : 0,
     };
   }
 
   resize() {
     const w = innerWidth, h = innerHeight;
-    const rects = this.split ? [{ x: 0, y: 0, w, h: h / 2 }, { x: 0, y: h / 2, w, h: h / 2 }] : [{ x: 0, y: 0, w, h }];
+    const hw = Math.floor(w / 2), rects = this.split ? [{ x: 0, y: 0, w: hw, h }, { x: hw, y: 0, w: w - hw, h }] : [{ x: 0, y: 0, w, h }];
     this.views.forEach((v, i) => { const r = rects[i]; v.rect = r; v.cam.cam.aspect = r.w / r.h; v.cam.cam.updateProjectionMatrix(); v.hud.layout(r); });
     if (this.composer) { this.composer.setSize(w, h); this.composer.setPixelRatio(this.renderer.getPixelRatio()); }
-    this.fx.setViewHeight(this.split ? h / 2 : h);
+    this.fx.setViewHeight(h);
   }
 
   render() {

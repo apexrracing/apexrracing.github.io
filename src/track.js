@@ -89,8 +89,8 @@ export function buildTrack(def) {
   const hd = rot(heading), kk = rot(curvS);
 
   // jumps: a kicker ramp to a lip, then a long downhill landing ramp (lands on a slope, not a wall)
-  const jumps = [];
-  for (const f of def.jumps || []) { const c = Math.round(f * N); jumps.push(c); addKicker(ys, c, N, step); }
+  const jumps = [], kickers = [];
+  for (const f of def.jumps || []) { const c = Math.round(f * N); jumps.push(c); kickers.push({ i: c, side: 0, ...addKicker(ys, c, N, step) }); }
 
   // right-hand vectors (screen-right when driving along the tangent)
   const rx = new Float32Array(N), rz = new Float32Array(N);
@@ -150,7 +150,7 @@ export function buildTrack(def) {
       const K = kinds[sd], side = sd ? 1 : -1;
       if (K.has('jump')) {
         const c = a + i0 + Math.round(span * .38);
-        addKicker(bys[sd], c, N, step, 3);
+        kickers.push({ i: c, side, ...addKicker(bys[sd], c, N, step, 3) });
         branchJumps.push({ i: c, side });
       }
       if (K.has('boost')) for (const u of [.18, .5, .8]) pads.push({ i: a + i0 + Math.round(span * u), side });
@@ -178,9 +178,15 @@ export function buildTrack(def) {
   const w = def.w;
   const T = {
     def, N, L, step, xs, ys, zs, hd, curv: kk, rx, rz, bank, w, pit, pitBlend, jumps,
-    env, offL, offR, byL, byR, surfL, surfR, forkId, forks, branchJumps, pads, padSide,
+    env, offL, offR, byL, byR, surfL, surfR, forkId, forks, branchJumps, pads, padSide, kickers,
     grip: def.grip ?? 1, gravity: def.gravity ?? 1,
   };
+  // lip sample → kicker index (take-off is triggered exactly at the lip, see vehicle.js)
+  T.kickAt = new Int16Array(N).fill(-1);
+  kickers.forEach((k, n) => { T.kickAt[k.i % N] = n; });
+  // samples on or around a kicker (ramp, table, landing): no crest launches, AI uses its jump speed
+  T.nearKick = new Uint8Array(N);
+  for (const k of kickers) for (let d = -k.up - 4; d <= k.table + k.land + 2; d++) T.nearKick[(k.i + d + N) % N] = 1;
   T.pitDivider = w / 2 + PHYS.SHOULDER * .55;
   T.pitCenter = w / 2 + PHYS.SHOULDER + PHYS.PIT_WIDTH * .5;
   T.leftLimit = i => -(offL[i] + w / 2 + PHYS.SHOULDER);
@@ -245,13 +251,19 @@ export function buildTrack(def) {
   return T;
 }
 
-// kicker: 22 m quadratic ramp up to a lip, then a downhill landing ramp
-export const KICK = { h: 2.6, up: 22, land: 70 };
+// kicker ("table-top"): a 24 m ramp curving up to the lip, a short flat table at lip height,
+// then a long smooth landing slope back down. Slow cars roll over it, fast cars fly and come
+// down on the slope (which takes most of the sting out of the landing).
+export const KICK = { h: 2.6, up: 24, table: 12, land: 50 };
 function addKicker(arr, c, N, step, h = KICK.h) {
-  const up = Math.round(KICK.up / step), ld = Math.round(KICK.land / step);
+  const up = Math.round(KICK.up / step), tb = Math.round(KICK.table / step), ld = Math.round(KICK.land / step);
   for (let k = -up; k <= 0; k++) arr[(c + k + N) % N] += h * (1 + k / up) ** 2;
-  for (let k = 1; k <= ld; k++) arr[(c + k) % N] += h * .62 * (1 - k / ld) ** 1.3;
+  for (let k = 1; k <= tb; k++) arr[(c + k) % N] += h;
+  for (let k = 1; k <= ld; k++) arr[(c + tb + k) % N] += h * (1 - smoothstep(0, 1, k / ld));
+  return { h, up, table: tb, land: ld, slope: 2 * h / (up * step) };
 }
+// speed at which a car leaving the lip lands on the middle of the landing slope
+export const jumpSpeed = T => 44 * Math.sqrt(T.gravity || 1);
 
 function smoothArr(a, r, passes) {
   const N = a.length; let c = a.slice();
@@ -330,10 +342,12 @@ export function speedProfile(T, grip, downforce, vmax, brake = 19, side = 0) {
     // crests: stay planted (unless it's a deliberate jump)
     const y0 = T.roadY((i - 2 + N) % N, 0, lat), y1 = T.roadY(i, 0, lat), y2 = T.roadY((i + 2) % N, 0, lat);
     const kv = (y2 - 2 * y1 + y0) / 16;
-    if (kv < -1e-4) v[i] = Math.min(v[i], Math.max(30, Math.sqrt(gEff / -kv) * 1.02));
+    if (kv < -1e-4 && !T.nearKick[i]) v[i] = Math.min(v[i], Math.max(30, Math.sqrt(gEff / -kv) * 1.02));
   }
-  for (const jc of T.jumps) for (let k = -14; k <= 3; k++) { const i = (jc + k + N) % N; v[i] = Math.min(v[i], 42); }
-  for (const bj of T.branchJumps) if (!side || bj.side === side) for (let k = -14; k <= 3; k++) { const i = (bj.i + k + N) % N; v[i] = Math.min(v[i], 42); }
+  // jumps: hit the lip at the speed that lands on the slope (fast enough to fly, not so fast
+  // that the car overshoots the landing)
+  const jv = jumpSpeed(T);
+  for (const k of T.kickers) if (!side || !k.side || k.side === side) for (let d = -14; d <= 2; d++) { const i = (k.i + d + N) % N; v[i] = Math.min(v[i], jv); }
   for (let pass = 0; pass < 2; pass++)
     for (let i = N - 1; i >= 0; i--) {
       const nx = v[(i + 1) % N];

@@ -44,6 +44,7 @@ export class NetLobby {
     this.players = []; this.settings = null; this.status = 'idle'; this.error = '';
     this.offset = 0; this.bestRtt = Infinity; // host clock − local clock (ms)
     this.listeners = new Set(); this.raceHandlers = null; this.timers = []; this.lost = new Map(); this.hostLostAt = 0; this.lastErr = '';
+    this.banned = new Set(); // peers the host removed from this lobby
   }
 
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
@@ -54,13 +55,13 @@ export class NetLobby {
 
   async open(code, asHost, info, settings) {
     this.close(true);
-    this.code = code; this.isHost = asHost; this.status = 'connecting'; this.error = ''; this.lastErr = ''; this.lastDiag = '';
+    this.code = code; this.isHost = asHost; this.status = 'connecting'; this.banned = new Set(); this.error = ''; this.lastErr = ''; this.lastDiag = '';
     this.diag = { t0: Date.now(), p2pFailed: 0, relayFailed: 0 };
     this.checkClock();
     this.info = info; // { name, car: { carId, color, stripe, upgrades } }
     const room = this.room = joinRoom({ appId: APP_ID, password: 'apex:' + code, identity: 'none', maxUsers: MAX_PLAYERS, relayConfig: { urls: RELAYS }, ...(TURN.length ? { turnConfig: TURN } : {}) }, 'lobby-' + code);
     const act = n => room.makeAction(n);
-    this.a = { lobby: act('lobby'), hello: act('hello'), full: act('full'), start: act('start'), st: act('st'), ev: act('ev'), ping: act('ping'), pong: act('pong'), bye: act('bye') };
+    this.a = { lobby: act('lobby'), hello: act('hello'), full: act('full'), start: act('start'), st: act('st'), ev: act('ev'), ping: act('ping'), pong: act('pong'), bye: act('bye'), kick: act('kick') };
     const self = await room.getSelf();
     if (this.room !== room) return; // closed while connecting
     this.selfId = self.peerId;
@@ -80,8 +81,13 @@ export class NetLobby {
     this.a.lobby.onMessage((d, { peerId }) => this.gotLobby(d, peerId));
     this.a.full.onMessage((_, { peerId }) => { if (!this.isHost && this.status === 'connecting') this.fail('That lobby is full (6/6).'); });
     this.a.start.onMessage((d, { peerId }) => { if (peerId === this.hostId) this.emit('start', d); });
-    this.a.st.onMessage((d, { peerId }) => this.raceHandlers?.state(d, peerId));
-    this.a.ev.onMessage((d, { peerId }) => this.raceHandlers?.event(d, peerId));
+    this.a.st.onMessage((d, { peerId }) => { if (!this.banned.has(peerId)) this.raceHandlers?.state(d, peerId); });
+    this.a.ev.onMessage((d, { peerId }) => { if (!this.banned.has(peerId)) this.raceHandlers?.event(d, peerId); });
+    // the host removed us (only the host can, or whoever answers while we are still joining)
+    this.a.kick.onMessage((_, { peerId }) => {
+      if (this.isHost || (this.hostId ? peerId !== this.hostId : this.status !== 'connecting')) return;
+      this.emit('kicked'); this.fail('You were removed from the lobby by the host.');
+    });
     this.a.ping.onMessage((d, { peerId }) => { if (this.isHost) this.a.pong.send({ t0: d.t0, th: Date.now() }, { target: peerId }); });
     this.a.pong.onMessage((d, { peerId }) => {
       if (peerId !== this.hostId) return;
@@ -150,6 +156,7 @@ export class NetLobby {
   }
   gotHello(d, peerId) {
     if (!this.isHost || this.status === 'closed') return;
+    if (this.banned.has(peerId)) { this.a.kick.send({}, { target: peerId }).catch(() => {}); return; }
     const name = safeName(d.name);
     let p = this.players.find(x => x.id === peerId);
     if (!p) {
@@ -218,6 +225,18 @@ export class NetLobby {
       const p = this.players.find(x => x.id === peerId);
       if (p) { this.players = this.players.filter(x => x !== p); this.emit('left', p); this.broadcastLobby(); }
     }
+  }
+
+  // host only: remove a player from the lobby (they cannot rejoin this lobby code)
+  kick(peerId) {
+    if (!this.isHost || peerId === this.selfId || !this.a) return;
+    this.banned.add(peerId);
+    this.a.kick.send({}, { target: peerId }).catch(() => {});
+    const t = this.lost.get(peerId); if (t) { clearTimeout(t); this.lost.delete(peerId); }
+    this.raceHandlers?.left(peerId, false);
+    const p = this.players.find(x => x.id === peerId);
+    if (p) { this.players = this.players.filter(x => x !== p); this.emit('left', { ...p, kicked: true }); }
+    this.broadcastLobby();
   }
 
   // ── changes from this player ──

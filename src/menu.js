@@ -1,11 +1,11 @@
 // All front-end screens plus the 3D showroom that sits behind them.
 import * as THREE from 'three';
-import { CARS, TRACKS, THEMES, CUPS, DIFFICULTY, UPGRADES, ACHIEVEMENTS, BOT_NAMES, BOT_COLORS, POINTS } from './config.js';
+import { CARS, TRACKS, THEMES, CUPS, DIFFICULTY, UPGRADES, ACHIEVEMENTS, BOT_COLORS, POINTS, MAX_BOTS, botName, MAX_LEVEL, PAINT_LVL, levelReward } from './config.js';
 import { buildTrack } from './track.js';
-import { drawTrack, fitTrack, trackStats, KIND_COL, KIND_ICON, KIND_NAME } from './mapdraw.js';
+import { drawTrack, fitTrack, trackStats, legendHtml } from './mapdraw.js';
 import { buildCar, repaint, disposeCar } from './carModels.js';
 import { getEnvMap } from './world.js';
-import { profile, save, saveNow, level, levelXp, upgradesOf, paintOf, resetProfile, owns, cupOpen, trackOpen, isFull, setFull } from './save.js';
+import { profile, save, saveNow, level, levelXp, upgradesOf, paintOf, resetProfile, owns, cupOpen, trackOpen, isFull, carLevelOk, ownerTier, setMode, redeem } from './save.js';
 import { tryCode, calibAvailable } from './calib.js';
 import { initAudio, sfx, music } from './audio.js';
 import { keyPressed, anyPadPressed, KEY_HELP, isTouchDevice } from './input.js';
@@ -65,7 +65,7 @@ export class Menu {
     this.ui.addEventListener('click', e => this.onClick(e));
     this.ui.addEventListener('input', e => this.onInput(e));
     this.ui.addEventListener('wheel', e => {
-      const st = e.target.closest && e.target.closest('.tracks'); if (!st) return;
+      const st = e.target.closest && e.target.closest('.tracks, [data-hscroll]'); if (!st) return;
       const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
       if (d) { e.preventDefault(); st.scrollLeft += d * (e.deltaMode === 1 ? 40 : 1); }
     }, { passive: false });
@@ -124,11 +124,13 @@ export class Menu {
     if (this.drag > 0) this.drag -= dt; else this.camTarget += dt * .25;
     this.camA += (this.camTarget - this.camA) * Math.min(1, dt * 6);
     this.offset += (this.offsetT - this.offset) * Math.min(1, dt * 5);
-    const r = this.big ? 13.5 : 10.5, h = this.big ? 4.2 : 3;
+    // tall (phone portrait) screens: pull the camera back so the whole car fits the width
+    const asp = innerWidth / innerHeight, zoom = asp < 1.2 ? Math.min(2.4, 1.2 / asp) : 1;
+    const r = (this.big ? 13.5 : 10.5) * zoom, h = (this.big ? 4.2 : 3) * (zoom > 1 ? 1 + (zoom - 1) * .6 : 1);
     this.cam.position.set(Math.sin(this.camA) * r, h, Math.cos(this.camA) * r);
     this.cam.lookAt(0, this.big ? 1.5 : .8, 0);
     const w = innerWidth, hh = innerHeight;
-    this.cam.setViewOffset(w, hh, -this.offset * w, 0, w, hh);
+    this.cam.setViewOffset(w, hh, asp < 1 ? 0 : -this.offset * w, asp < 1 ? -hh * .12 : 0, w, hh);
     if (this.car) { const t = performance.now() / 1000; for (const wl of this.car.userData.wheels) wl.rotation.x += dt * 2; this.car.userData.body.position.y = Math.sin(t * 2) * .01; }
   }
   // keyboard / gamepad navigation for screens and overlays
@@ -155,6 +157,8 @@ export class Menu {
       const items = this.ui.querySelectorAll('.mm-item');
       const mv = (keyPressed('ArrowDown') || keyPressed('KeyS') || anyPadPressed(13) ? 1 : 0) - (keyPressed('ArrowUp') || keyPressed('KeyW') || anyPadPressed(12) ? 1 : 0);
       if (mv && items.length) { this.sel = (this.sel + mv + items.length) % items.length; items.forEach((e, i) => e.classList.toggle('sel', i === this.sel)); sfx.hover(); }
+      // 1–9 jump straight to the numbered entry
+      for (let n = 1; n <= items.length && n <= 9; n++) if (keyPressed('Digit' + n) || keyPressed('Numpad' + n)) { this.sel = n - 1; items[n - 1].click(); break; }
     }
   }
   render() { this.app.renderer.render(this.scene, this.cam); }
@@ -210,7 +214,7 @@ export class Menu {
   topbar(title, back = 'main') {
     const P = this.P, L = level(), x0 = levelXp(L), x1 = levelXp(L + 1);
     return `<div class="topbar">${back ? `<button class="back" data-act="back" data-back="${back}">←</button>` : ''}<h1>${title}</h1><div class="sp"></div>
-      <div class="chip lvl">LV ${L}<div class="xp"><i style="width:${clamp((P.xp - x0) / (x1 - x0) * 100, 0, 100)}%"></i></div></div>
+      <button class="chip lvl" data-act="levels" title="Levels and unlocks">LV ${L}<div class="xp"><i style="width:${L >= MAX_LEVEL ? 100 : clamp((P.xp - x0) / (x1 - x0) * 100, 0, 100)}%"></i></div></button>
       <div class="chip cr">₵ <b>${fmtNum(P.credits)}</b></div></div>`;
   }
 
@@ -224,7 +228,7 @@ export class Menu {
     if (name !== 'title' && !this.menuMusic) { music.play({ menu: true, bpm: 100, root: 45, scale: 'dorian', prog: 1, seed: 3 }); this.menuMusic = true; }
     const carForView = name === 'garage' ? (params.view || (params.slot === 2 ? P.car2 : P.car)) : P.car;
     this.showCar(carForView, paintOf(carForView));
-    this.offsetT = { main: .18, garage: 0, title: 0, career: .0, cup: 0, quick: .25, online: .25 }[name] ?? 0;
+    this.offsetT = { levels: 0, main: .18, garage: 0, title: 0, career: .0, cup: 0, quick: .25, online: .25 }[name] ?? 0;
     const html = this['scr_' + name](params);
     const cur = this.ui.firstElementChild;
     if (same && cur) {
@@ -276,19 +280,19 @@ export class Menu {
     const step = (label, key, v) => `<div class="row"><span>${label}</span><button class="stp" data-act="step:${key}:-1">−</button><b class="v">${v}</b><button class="stp" data-act="step:${key}:1">+</button></div>`;
     if (!TRACKS[q.track]) q.track = 0;
     const tr = TRACKS[q.track];
-    const best = P.best[tr.id + 'F'];
+    const best = P.laps[tr.id]?.t, bestDrift = P.drift[tr.id]?.s;
     let opts = '';
     if (kind === 'quick' || kind === 'split') {
       opts += `<h2>MODE</h2>${seg('mode', [['race', 'RACE'], ['elim', 'ELIMINATION'], ['items', 'POWER-UPS']], q.mode)}`;
       opts += `<div class="desc">${{ race: 'Classic race to the flag.', elim: 'Every 30 seconds the last car is knocked out. Survive!', items: 'Grab ? boxes for missiles, oil, shields, shockwaves and turbos.' }[q.mode]}</div>`;
       if (q.mode !== 'elim') opts += step('Laps', 'laps', q.laps);
-      opts += step(kind === 'split' ? 'AI rivals' : 'Rivals', 'bots', kind === 'split' ? Math.min(q.bots, 10) : Math.max(1, q.bots));
+      opts += step(kind === 'split' ? 'AI rivals' : 'Rivals', 'bots', clamp(q.bots, kind === 'split' ? 0 : 1, MAX_BOTS));
       opts += `<h2 style="margin-top:12px">DIFFICULTY</h2>${seg('diff', DIFFICULTY.map((d, i) => [i, d.n.toUpperCase()]), q.diff)}`;
       if (q.mode !== 'elim') opts += `<div class="row"><span>Fuel & tyres</span><button class="toggle ${q.wear ? 'on' : ''}" data-act="toggle:wear"></button><small>Wear + pit stops</small></div>`;
     } else if (kind === 'drift') {
-      opts += `<div class="desc">Hold DRIFT through corners. Longer, faster, more sideways = more points. Chain drifts within 2.5s to grow the multiplier. Hitting a wall loses the current drift.</div>${step('Laps', 'laps', q.laps)}`;
+      opts += `<div class="desc">Hold DRIFT through corners. Longer, faster, more sideways = more points. Chain drifts within 2.5s to grow the multiplier. Hitting a wall loses the current drift. Your best single-lap score goes on the world leaderboard.</div>${step('Laps', 'laps', q.laps)}${this.leaderboard('drift', tr.id)}`;
     } else {
-      opts += `<div class="desc">Unlimited laps on an empty track. Your best lap is saved as a ghost car and posted to the global leaderboard.</div>${this.leaderboard(tr.id + 'F')}`;
+      opts += `<div class="desc">Unlimited laps on an empty track. Your hull is repaired every lap (nitro is not refilled). Your best lap is saved as a ghost car. Best laps from every mode go on the world leaderboard.</div>${this.leaderboard('laps', tr.id)}`;
     }
     const space = THEMES[tr.theme].space;
     opts += `<h2 style="margin-top:12px">WEATHER</h2><div class="wx">${WEATHERS.map(([v, n, d, bg]) => {
@@ -305,14 +309,13 @@ export class Menu {
       if (this._shownTrack !== q.track) { this.revealTrack(this._shownTrack != null); this._shownTrack = q.track; }
     };
     const Tk = this.trackFor(q.track), st = trackStats(Tk), open = trackOpen(tr);
-    const kinds = [...new Set(Tk.forks.flatMap(f => f.kinds.flat()))].filter(k => KIND_ICON[k]);
     const stat = (v, l) => `<div><b>${v}</b><small>${l}</small></div>`;
     const preview = `<div class="tp ${open ? '' : 'locked'}"><div class="tp-mapbox"><canvas class="tp-map" width="720" height="400"></canvas>
-        <div class="tp-badges">${best ? `<span>RECORD <b>${fmtTime(best)}</b></span>` : ''}${open ? '' : `<span class="lk">🔒 Top 3 in the ${CUPS.find(c => c.id === tr.lock).n}</span>`}</div></div>
+        <div class="tp-badges">${kind === 'drift' ? bestDrift ? `<span>BEST LAP <b>${fmtNum(bestDrift)}</b></span>` : '' : best ? `<span>RECORD <b>${fmtTime(best)}</b></span>` : ''}${open ? '' : `<span class="lk">🔒 Top 3 in the ${CUPS.find(c => c.id === tr.lock).n}</span>`}</div></div>
       <div class="tp-info"><div class="tp-name"><small>${THEMES[tr.theme].space ? 'SPACE' : tr.theme.toUpperCase()}${tr.gravity ? ' · LOW GRAVITY' : ''}</small><b>${tr.n}</b></div>
         <div class="tp-desc">${tr.d}</div>
         <div class="tp-stats">${stat(st.km.toFixed(2), 'KM')}${stat(Math.round(st.rise) + 'm', 'ELEVATION')}${stat(st.splits, 'SPLITS')}${stat(st.jumps, 'JUMPS')}${stat(st.bridges, 'BRIDGES')}</div>
-        ${kinds.length ? `<div class="tp-legend">${kinds.map(k => `<span style="--k:${KIND_COL[k]}"><i>${KIND_ICON[k]}</i>${KIND_NAME[k]}</span>`).join('')}</div>` : ''}
+        ${legendHtml(Tk)}
         </div></div>`;
     return `<div class="screen setup">${this.topbar(titles[kind])}
       <div class="cols">
@@ -322,22 +325,25 @@ export class Menu {
       </div></div>`;
   }
 
-  // global time-trial leaderboard for one track (top 10 + your own row)
-  leaderboard(key) {
-    const P = this.P, mine = (P.ttBest || {})[key];
+  // world leaderboard for one track (top 10 + your own row): best lap from any mode, or best
+  // single-lap Drift Attack score
+  leaderboard(kind, track) {
+    const P = this.P, drift = kind === 'drift', mine = drift ? P.drift[track]?.s : P.laps[track]?.t;
+    const val = v => drift ? fmtNum(v) : fmtTime(v);
     const nameRow = `<div class="row lbname"><span>Your name</span><input id="onick" class="oinput" maxlength="10" spellcheck="false" autocomplete="off" value="${this.nick()}"></div>`;
     let body;
     if (!cloud.enabled) body = `<div class="lbmsg">Global leaderboard unavailable.</div>`;
     else {
-      const b = lbCached(key);
-      if (!b || Date.now() - b.at > 30000) fetchBoard(key);
-      const row = (r, rank) => { const d = CARS.find(c => c.id === r.car); return `<div class="${r.uid === cloud.user?.uid ? 'me' : ''}"><b>${rank}</b><u style="background:${/^#[0-9a-f]{3,8}$/i.test(r.c) ? r.c : '#888'}"></u><span>${esc(r.name)}${d ? ` <small>${d.n}</small>` : ''}</span><span></span><b>${fmtTime(r.t)}</b></div>`; };
-      if (!b) body = `<div class="lbmsg">${cloud.error || 'Loading times…'}</div>`;
-      else if (!b.rows.length) body = `<div class="lbmsg">No times yet. Set the first one!</div>`;
+      const b = lbCached(kind, track);
+      if (!b || Date.now() - b.at > 30000) fetchBoard(kind, track);
+      const row = (r, rank) => { const d = CARS.find(c => c.id === r.car); return `<div class="${r.uid === cloud.user?.uid ? 'me' : ''}"><b>${rank}</b><u style="background:${/^#[0-9a-f]{3,8}$/i.test(r.c) ? r.c : '#888'}"></u><span>${esc(r.name)}${d ? ` <small>${d.n}</small>` : ''}</span><span></span><b>${val(drift ? r.s : r.t)}</b></div>`; };
+      if (!b) body = `<div class="lbmsg">${cloud.error || 'Loading…'}</div>`;
+      else if (b.error) body = `<div class="lbmsg">Leaderboard unavailable right now${navigator.onLine === false ? ' (offline)' : ''}. Your records are still saved.</div>`;
+      else if (!b.rows.length) body = `<div class="lbmsg">${drift ? 'No scores yet. Set the first one!' : 'No times yet. Set the first one!'}</div>`;
       else body = `<div class="standings lbrows">${b.rows.map((r, i) => row(r, i + 1)).join('')}${b.me && b.rank > 10 ? `<div class="gap">⋯</div>${row(b.me, b.rank)}` : ''}</div>`;
-      body += `<div class="lbfoot"><span>${b ? `${fmtNum(b.total)} driver${b.total === 1 ? '' : 's'}` : ''}${mine != null ? ` · Your best <b>${fmtTime(mine)}</b>` : ''}</span><button class="btn ghost sm" data-act="lbrefresh:${key}">↻</button></div>`;
+      body += `<div class="lbfoot"><span>${b && !b.error ? `${fmtNum(b.total)} driver${b.total === 1 ? '' : 's'}` : ''}${mine != null ? ` · Your best <b>${val(mine)}</b>` : ''}</span><button class="btn ghost sm" data-act="lbrefresh:${kind}:${track}">↻</button></div>`;
     }
-    return `<h2 style="margin-top:12px">GLOBAL LEADERBOARD</h2>${nameRow}${body}${this.accountLine()}`;
+    return `<h2 style="margin-top:12px">${drift ? 'WORLD DRIFT LEADERBOARD · BEST LAP' : 'WORLD LEADERBOARD · BEST LAP'}</h2>${nameRow}${body}${this.accountLine()}`;
   }
   accountLine(full = false) {
     if (!cloud.enabled) return '';
@@ -348,9 +354,13 @@ export class Menu {
   }
   // results screen: fill in the global rank once the lap has been posted
   cloudChanged() {
-    const el = this.ui.querySelector('#lbres'); if (!el) return;
-    const b = lbCached(el.dataset.key);
-    if (b && b.rank) el.innerHTML = `<small>GLOBAL RANK</small><b>#${b.rank}<span class="of"> / ${fmtNum(b.total)}</span></b>`;
+    const el = this.ui.querySelector('#lbres');
+    if (el) {
+      const b = lbCached(el.dataset.kind, el.dataset.track);
+      if (b && b.rank) el.innerHTML = `<small>WORLD RANK</small><b>#${b.rank}<span class="of"> / ${fmtNum(b.total)}</span></b>`;
+    }
+    // menus show synced credits, cars and boards as soon as they arrive (never mid-race)
+    if (this.app.state !== 'race' && this.screen && this.screen !== 'title' && !this.overlay && !this.coding) this.show(this.screen, this.params);
   }
 
   // ── 06 · online: private lobbies ──
@@ -375,8 +385,8 @@ export class Menu {
   }
   createLobby() {
     this.nickChanged();
-    const q = this.P.quick, open = TRACKS.map((t, i) => i).filter(i => trackOpen(TRACKS[i]));
-    const track = open.includes(q.track) ? q.track : open[0] ?? 0;
+    // every track can be raced online, locked or not
+    const q = this.P.quick, track = TRACKS[q.track] ? q.track : 0;
     net.open(newCode(), true, this.netInfo(), { track, laps: clamp(q.laps, 1, 10), bots: 0, diff: q.diff ?? 1, weather: 'auto', wear: false, mode: 'race' });
     this.show('online');
   }
@@ -389,8 +399,7 @@ export class Menu {
     this.show('online', { code });
   }
   netTrack(d) {
-    const open = TRACKS.map((t, i) => i).filter(i => trackOpen(TRACKS[i])); if (!open.length) return;
-    const k = open.indexOf(net.settings.track), n = open[((k < 0 ? 0 : k) + d + open.length) % open.length];
+    const n = (((net.settings.track | 0) + d) % TRACKS.length + TRACKS.length) % TRACKS.length;
     const sp = THEMES[TRACKS[n].theme].space, wx = net.settings.weather;
     net.setSettings({ track: n, weather: sp && (wx === 'rain' || wx === 'snow') ? 'auto' : wx });
   }
@@ -402,13 +411,12 @@ export class Menu {
     if (!net.isHost || net.status !== 'lobby') return;
     if (net.players.some(p => p.status === 'race' || p.away)) { sfx.deny(); return; }
     const S = net.settings;
-    if (!trackOpen(TRACKS[S.track])) { sfx.deny(); return; }
+    if (!TRACKS[S.track]) { sfx.deny(); return; }
     // humans in a random grid order, then the bots
     const humans = net.players.map(p => ({ id: p.id, name: p.name, ...p.car })).sort(() => rnd() - .5);
     const pool = CARS.filter(c => !humans.some(h => h.carId === c.id)).sort(() => rnd() - .5);
-    const names = [...BOT_NAMES].filter(n => !humans.some(h => h.name === n)).sort(() => rnd() - .5);
     const lvl = Math.min(3, S.diff);
-    const bots = Array.from({ length: Math.min(S.bots, 12 - humans.length) }, (_, k) => ({ id: 'bot' + k, bot: true, name: names[k % names.length], carId: (pool[k % pool.length] || CARS[k % CARS.length]).id, color: BOT_COLORS[k % BOT_COLORS.length], stripe: ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][k % 4], upgrades: { engine: lvl, tires: lvl, nitro: lvl, armor: lvl } }));
+    const bots = Array.from({ length: clamp(S.bots | 0, 0, Math.min(MAX_BOTS, 12 - humans.length)) }, (_, k) => ({ id: 'bot' + k, bot: true, name: botName(k), carId: (pool[k % pool.length] || CARS[k % CARS.length]).id, color: BOT_COLORS[k % BOT_COLORS.length], stripe: ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][k % 4], upgrades: { engine: lvl, tires: lvl, nitro: lvl, armor: lvl } }));
     const raceId = newCode(), mode = ['race', 'items', 'elim'].includes(S.mode) ? S.mode : 'race';
     if (mode === 'elim' && humans.length + bots.length < 2) { sfx.deny(); this.app.globalToast('🌐', 'ELIMINATION', 'Needs at least 2 cars — add AI rivals or wait for a friend'); return; }
     net.startRace({ online: true, raceId, mode, track: S.track, laps: S.laps, bots: bots.length, diff: S.diff, weather: S.weather, wear: !!S.wear && mode !== 'elim', netCars: [...humans, ...bots], goAt: Date.now() + 9000 });
@@ -423,7 +431,12 @@ export class Menu {
       return;
     }
     if (kind === 'joined') { sfx.overtake(); if (this.app.state !== 'race') this.app.globalToast('🌐', 'PLAYER JOINED', d.name); }
-    if (kind === 'left') { if (this.app.state !== 'race') this.app.globalToast('🌐', 'PLAYER LEFT', d.name); }
+    if (kind === 'left') { if (this.app.state !== 'race') this.app.globalToast('🌐', d.kicked ? 'PLAYER REMOVED' : 'PLAYER LEFT', d.name); }
+    if (kind === 'kicked') {
+      if (this.app.state === 'race') { this.closeOverlay(); this.app.quitRace(null); }
+      this.app.globalToast('🌐', 'REMOVED FROM LOBBY', 'The host removed you from the lobby');
+      this.show('online'); return;
+    }
     if (kind === 'hostgone') {
       const why = d && d.timedOut ? 'Lost the connection to the host' : 'The host left the lobby';
       if (this.app.state === 'race') { const r = this.app.race; if (r && r.views[0]) r.views[0].hud.toast((d && d.timedOut ? 'HOST CONNECTION LOST' : 'HOST LEFT') + ' · LOBBY CLOSED', 'bad'); }
@@ -474,7 +487,8 @@ export class Menu {
     const players = net.players.map(pl => {
       const d = CARS.find(c => c.id === pl.car?.carId) || CARS[0];
       const tags = (pl.id === net.hostId ? '<em class="otag">HOST</em>' : '') + (pl.id === net.selfId ? '<em class="otag me">YOU</em>' : '') + (pl.status === 'race' ? '<em class="otag race">RACING</em>' : '') + (pl.away ? '<em class="otag away">RECONNECTING…</em>' : '');
-      return `<div class="${pl.id === net.selfId ? 'me' : ''}"><u style="background:${pl.car?.color || '#888'}"></u><span>${pl.name}${tags}</span><small>${d.n}</small></div>`;
+      const kick = host && pl.id !== net.selfId ? `<button class="okick" data-act="okick:${esc(pl.id)}" title="Remove ${esc(pl.name)} from the lobby">✕</button>` : '';
+      return `<div class="${pl.id === net.selfId ? 'me' : ''}"><u style="background:${pl.car?.color || '#888'}"></u><span>${esc(pl.name)}${tags}</span><small>${d.n}</small>${kick}</div>`;
     }).join('') + Array.from({ length: MAX_PLAYERS - net.players.length }, () => `<div class="empty"><u></u><span>Open slot</span><small></small></div>`).join('');
     const seg = (key, opts, cur) => `<div class="seg">${opts.map(([v, n]) => `<button class="${cur === v ? 'on' : ''}" ${host ? `data-act="oset:${key}:${v}"` : 'disabled'}>${n}</button>`).join('')}</div>`;
     const step = (label, key, v) => `<div class="row"><span>${label}</span>${host ? `<button class="stp" data-act="ostep:${key}:-1">−</button>` : ''}<b class="v">${v}</b>${host ? `<button class="stp" data-act="ostep:${key}:1">+</button>` : ''}</div>`;
@@ -488,10 +502,10 @@ export class Menu {
       <div class="cols">
         <div class="panel glass trackpanel"><h2>TRACK</h2>
           <div class="tp"><div class="tp-mapbox"><canvas class="tp-map" width="720" height="400"></canvas></div>
-            <div class="tp-info"><div class="tp-name"><small>${space ? 'SPACE' : tr.theme.toUpperCase()}</small><b>${tr.n}</b></div><div class="tp-desc">${tr.d}</div></div></div>
+            <div class="tp-info"><div class="tp-name"><small>${space ? 'SPACE' : tr.theme.toUpperCase()}</small><b>${tr.n}</b></div><div class="tp-desc">${tr.d}</div>${legendHtml(this.trackFor(S.track))}</div></div>
           ${host ? `<div class="startbar" style="justify-content:space-between"><button class="btn ghost" data-act="otrack:-1">‹ PREV TRACK</button><button class="btn ghost" data-act="otrack:1">NEXT TRACK ›</button></div>` : ''}
           <h2 style="margin-top:10px">MODE</h2>${seg('mode', [['race', 'RACE'], ['items', 'POWER-UPS'], ['elim', 'ELIMINATION']], S.mode || 'race')}
-          ${S.mode === 'elim' ? '' : step('Laps', 'laps', S.laps)}${step('AI rivals', 'bots', S.bots)}
+          ${S.mode === 'elim' ? '' : step('Laps', 'laps', S.laps)}${step('AI rivals', 'bots', clamp(S.bots | 0, 0, MAX_BOTS))}
           <h2 style="margin-top:10px">AI DIFFICULTY</h2>${seg('diff', DIFFICULTY.map((d, i) => [i, d.n.toUpperCase()]), S.diff)}
           <h2 style="margin-top:10px">WEATHER</h2>${seg('weather', wx, S.weather)}
           ${S.mode === 'elim' ? '' : `<div class="row"><span>Fuel & tyres</span><button class="toggle ${S.wear ? 'on' : ''}" ${host ? 'data-act="otog:wear"' : 'disabled'}></button><small>Wear + pit stops</small></div>`}
@@ -512,37 +526,106 @@ export class Menu {
     save(); this.app.startRace(cfg);
   }
 
-  // hidden access panel (7 quick taps on the settings gear)
-  vault(msg = '') {
-    const full = isFull();
-    this.overlayHtml(`<div class="modal glass vault">${full
-      ? `<div class="vlk open"></div><div class="desc" style="text-align:center">Full access is active on this device.</div><div class="btns"><button class="btn ghost" data-act="vlock">LOCK AGAIN</button><button class="btn" data-act="vclose" data-back data-primary>CLOSE</button></div>`
-      : `<div class="vlk"></div><input id="vk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64" placeholder="••••••••"><div class="vmsg">${msg}</div><div class="btns"><button class="btn ghost" data-act="vclose" data-back>CANCEL</button><button class="btn" data-act="vgo" data-primary>OK</button></div>`}</div>`);
-    setTimeout(() => { const i = this.ui.querySelector('#vk'); if (i) { i.focus(); i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); this.vaultSubmit(); } else if (e.key === 'Escape') this.closeOverlay(); }; } }, 40);
+  // account codes: username + password, each code works once per account
+  codeModal(msg = '') {
+    this.coding = true;
+    this.overlayHtml(`<div class="modal glass vault"><h1>REDEEM A CODE</h1>
+      <div class="desc" style="text-align:center">Enter the username and password you were given. Each code can be used once on this account.</div>
+      <input id="vu" class="oinput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" placeholder="Username">
+      <input id="vk" class="oinput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64" placeholder="Password">
+      <div class="vmsg">${msg}</div><div class="btns"><button class="btn ghost" data-act="vclose" data-back>CANCEL</button><button class="btn" data-act="vgo" data-primary>REDEEM</button></div></div>`);
+    setTimeout(() => {
+      const u = this.ui.querySelector('#vu'), k = this.ui.querySelector('#vk'); if (!u) return;
+      u.focus();
+      const key = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (e.target === u) k.focus(); else this.codeSubmit(); } else if (e.key === 'Escape') { this.coding = false; this.closeOverlay(); } };
+      u.onkeydown = key; k.onkeydown = key;
+    }, 40);
   }
-  async vaultSubmit() {
-    const P = this.P, inp = this.ui.querySelector('#vk'), msg = this.ui.querySelector('.vault .vmsg');
+  async codeSubmit() {
+    const P = this.P, u = this.ui.querySelector('#vu'), inp = this.ui.querySelector('#vk'), msg = this.ui.querySelector('.vault .vmsg');
     if (!inp || this.vBusy) return;
-    if (!calibAvailable()) { msg.textContent = 'Unavailable here'; return; }
+    if (!calibAvailable()) { msg.textContent = 'Codes need a secure (https) page'; return; }
     const wait = Math.ceil(((P.vt || 0) - Date.now()) / 1000);
-    if (wait > 0) { msg.textContent = `Try again in ${wait}s`; sfx.deny(); return; }
-    this.vBusy = true; msg.textContent = '…';
-    const code = inp.value; inp.value = '';
-    const key = await tryCode(code);
+    if (wait > 0) { msg.textContent = `Too many tries · wait ${wait}s`; sfx.deny(); return; }
+    if (!u.value.trim() || !inp.value) { msg.textContent = 'Enter both the username and the password'; sfx.deny(); return; }
+    this.vBusy = true; msg.textContent = 'Checking…';
+    const id = await tryCode(u.value, inp.value); inp.value = '';
     this.vBusy = false;
-    if (key) {
-      P.cal = key; delete P.vf; delete P.vt; setFull(true);
-      if (!P.calBonus) { P.credits += 1000000; P.calBonus = true; }
-      saveNow(); this.closeOverlay(); sfx.levelUp();
-      this.app.globalToast('🔓', 'FULL GAME UNLOCKED', 'Every car, track and cup is open · ₵1,000,000 added');
-      this.show(this.screen, this.params);
-    } else {
+    if (!id) {
       P.vf = (P.vf || 0) + 1;
       if (P.vf >= 3) P.vt = Date.now() + Math.min(3600, 15 * 2 ** (P.vf - 3)) * 1000;
       saveNow(); sfx.deny();
       const m = this.ui.querySelector('.vault'); if (m) { m.classList.remove('shake'); void m.offsetWidth; m.classList.add('shake'); }
-      msg.textContent = P.vf >= 3 ? `Locked for ${Math.min(3600, 15 * 2 ** (P.vf - 3))}s` : '✕';
+      msg.textContent = P.vf >= 3 ? `Wrong username or password · locked for ${Math.min(3600, 15 * 2 ** (P.vf - 3))}s` : 'Wrong username or password';
+      return;
     }
+    delete P.vf; delete P.vt;
+    const r = redeem(id);
+    if (!r.ok) { saveNow(); sfx.deny(); msg.textContent = r.msg; return; }
+    this.coding = false; this.closeOverlay(); sfx.levelUp(); this.thumbCache = {};
+    this.app.globalToast(id === 'premium' ? '⭐' : '👑', r.title, r.msg);
+    this.show(this.screen, this.params);
+  }
+  // owner accounts can switch between the owner progress and a normal player's progress
+  ownerCard() {
+    const tier = ownerTier(); if (!tier) return '';
+    const own = isFull();
+    return `<div class="panel glass own-card ${own ? 'on' : ''}"><div class="tut-ic">${own ? '👑' : '🙂'}</div><div><b>${own ? (tier === 'ownerfull' ? 'OWNER ACCOUNT · EVERYTHING' : 'OWNER ACCOUNT') : 'NORMAL PLAYER'}</b>
+      <small>${own ? 'Playing with owner progress: everything is open. Switch to play as a normal player — same account and name, separate progress.' : 'This account has owner access. Switch back any time — your normal progress is kept.'}</small></div>
+      <button class="btn ${own ? 'ghost' : ''}" data-act="omode:${own ? 'normal' : 'owner'}">${own ? 'PLAY AS NORMAL PLAYER' : 'SWITCH TO OWNER'}</button></div>`;
+  }
+
+  // levels: what every level unlocks and how far away it is
+  scr_levels(p) {
+    const P = this.P, L = level(), full = isFull();
+    const RANKS = [[1, 'ROOKIE'], [5, 'AMATEUR'], [10, 'PRO'], [15, 'ELITE'], [20, 'MASTER'], [25, 'LEGEND']];
+    const rankOf = l => RANKS.filter(r => l >= r[0]).pop()[1];
+    const toNext = L >= MAX_LEVEL ? 0 : levelXp(L + 1) - P.xp;
+    const x0 = levelXp(L), x1 = levelXp(Math.min(MAX_LEVEL, L + 1)), pct = L >= MAX_LEVEL ? 100 : clamp((P.xp - x0) / (x1 - x0) * 100, 0, 100);
+    // what each level gives
+    const rewards = l => {
+      const r = [];
+      for (const c of CARS) if ((c.lvl || 1) === l && l > 1) r.push({ k: 'car', c, t: c.n, s: 'NEW CAR' });
+      for (let k = 0; k < 3; k++) if (UPGRADES[0].lvl[k] === l && l > 1) r.push({ k: 'upg', t: 'UPGRADE ' + ['I', 'II', 'III'][k], s: 'ALL PARTS' });
+      if (l === PAINT_LVL) r.push({ k: 'paint', t: 'PAINT MIXER', s: 'ANY COLOUR' });
+      return r;
+    };
+    const carImg = c => { const pt = paintOf(c.id); return `<img src="${this.thumb(c.id, pt.c, pt.s)}">`; };
+    const tiles = [];
+    for (let l = 2; l <= MAX_LEVEL; l++) {
+      const got = l <= L, cur = l === L + 1, rw = rewards(l), main = rw[0], big = !!main;
+      const art = !main ? `<div class="rt-coin">₵</div>` : main.k === 'car' ? carImg(main.c) : `<div class="rt-ico">${main.k === 'upg' ? '🔧' : '🎨'}</div>`;
+      const need = Math.max(0, levelXp(l) - P.xp);
+      tiles.push(`<div class="rt ${got ? 'got' : cur ? 'cur' : 'lock'} ${big ? 'big' : ''} ${l % 5 === 0 ? 'mile' : ''}">
+        <div class="rt-n">${l}</div>
+        <div class="rt-art">${art}</div>
+        <div class="rt-t">${main ? main.t : 'CREDITS'}</div>
+        <div class="rt-s">${main ? main.s + (rw.length > 1 ? ' +' + (rw.length - 1) : '') : ''}</div>
+        <div class="rt-cr">+₵${fmtNum(levelReward(l))}</div>
+        <div class="rt-st">${got ? '✔ CLAIMED' : cur ? fmtNum(need) + ' XP' : '🔒 ' + fmtNum(need) + ' XP'}</div>
+        ${l % 5 === 0 ? `<div class="rt-rank">${rankOf(l)}</div>` : ''}</div>`);
+    }
+    // the next level with a real unlock (car, upgrade, paint)
+    let nb = null; for (let l = L + 1; l <= MAX_LEVEL && !nb; l++) if (rewards(l).length) nb = { l, r: rewards(l)[0] };
+    const R = 54, C = 2 * Math.PI * R;
+    this.after = () => {
+      const tr = this.ui.querySelector('.rtrack'), c = tr && tr.querySelector('.rt.cur');
+      if (tr) tr.querySelector('.rt-rail').style.width = tr.scrollWidth + 'px';
+      if (tr && !tr._sc) { tr._sc = 1; tr.style.scrollBehavior = 'auto'; tr.scrollLeft = c ? c.offsetLeft - tr.clientWidth / 2 + c.clientWidth / 2 : tr.scrollWidth; tr.style.scrollBehavior = ''; }
+    };
+    return `<div class="screen levels">${this.topbar('LEVELS', p.ret || 'main')}
+      <div class="lvhero">
+        <div class="lvbadge"><svg viewBox="0 0 128 128"><circle cx="64" cy="64" r="${R}" class="rg-bg"/><circle cx="64" cy="64" r="${R}" class="rg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct / 100)}"/></svg>
+          <div class="lvb-in"><small>LEVEL</small><b>${L}</b><span>${rankOf(L)}</span></div></div>
+        <div class="lvinfo">
+          <div class="lvi-t">${L >= MAX_LEVEL ? 'MAX LEVEL' : `${fmtNum(toNext)} <small>XP TO LEVEL ${L + 1}</small>`}</div>
+          <div class="lvbar"><i style="width:${pct}%"></i><span>${L >= MAX_LEVEL ? '' : fmtNum(P.xp - x0) + ' / ' + fmtNum(x1 - x0)}</span></div>
+          <div class="lvi-d">${fmtNum(P.xp)} XP total · every race gives XP, better finishes give more${full ? ' · <b>Owner mode: everything is open</b>' : ''}</div>
+        </div>
+        ${nb ? `<div class="lvnext"><small>NEXT UNLOCK · LEVEL ${nb.l}</small>${nb.r.k === 'car' ? carImg(nb.r.c) : `<div class="rt-ico">${nb.r.k === 'upg' ? '🔧' : '🎨'}</div>`}<b>${nb.r.t}</b></div>` : ''}
+      </div>
+      <div class="rtrack" data-hscroll><div class="rt-rail"></div>${tiles.join('')}</div>
+      <div class="desc lvfoot">Scroll the road to see every reward · claimed rewards are added automatically</div></div>`;
   }
 
   startQuick(kind) {
@@ -551,7 +634,7 @@ export class Menu {
     const players = [this.playerCfg(1)];
     if (kind === 'split') players.push(this.playerCfg(2));
     if (kind === 'split' && players[1].carId === players[0].carId && players[1].color === players[0].color) { players[1].color = '#2fa8ff'; }
-    const cfg = { mode, track: q.track, laps: mode === 'elim' ? Infinity : q.laps, bots: kind === 'split' ? Math.min(q.bots, 10) : Math.max(1, q.bots), diff: q.diff, weather: q.weather, wear: q.wear && (mode === 'race' || mode === 'items'), players };
+    const cfg = { mode, track: q.track, laps: mode === 'elim' ? Infinity : q.laps, bots: clamp(q.bots, kind === 'split' ? 0 : 1, MAX_BOTS), diff: q.diff, weather: q.weather, wear: q.wear && (mode === 'race' || mode === 'items'), players };
     save(); this.app.startRace(cfg);
   }
 
@@ -572,6 +655,8 @@ export class Menu {
   scr_cup(p) {
     const P = this.P, cup = CUPS.find(c => c.id === p.id);
     const C = P.career && P.career.cup === cup.id ? P.career : null;
+    const nextI = Math.max(0, TRACKS.findIndex(t => t.id === cup.races[C ? Math.min(C.idx, cup.races.length - 1) : 0][0]));
+    this.after = () => { const big = this.ui.querySelector('.tp-map'); if (big) this.drawTrack(big, nextI, 'big'); };
     const races = cup.races.map(([tid], k) => {
       const t = TRACKS.find(x => x.id === tid), done = C && k < C.idx, cur = C ? k === C.idx : k === 0;
       let res = ''; if (done) { const r = C.results[k].find(x => x.name === P.name); res = r ? ordinal(r.pos) : ''; }
@@ -586,13 +671,14 @@ export class Menu {
     return `<div class="screen">${this.topbar(cup.n, 'career')}
       <div class="cols"><div class="panel glass"><h2>RACES</h2><div class="racelist">${races}</div>
         <div class="desc">${DIFFICULTY[cup.diff].n} AI · ${cup.laps} laps per race${cup.laps >= 4 ? ' · fuel & tyre wear on' : ''}. Prize ₵${fmtNum(cup.prize)} for the cup winner (½ for 2nd, ¼ for 3rd).</div>${table}</div>
-      <div class="panel glass"><h2>YOUR CAR</h2>${(() => { const d = CARS.find(c => c.id === P.car), pt = paintOf(P.car); return `<div class="carcard"><img src="${this.thumb(P.car, pt.c, pt.s)}"><div style="flex:1"><b>${d.n}</b><small>${d.d}</small></div><button class="btn ghost sm" data-act="garage:1">CHANGE</button></div>`; })()}
+      <div class="panel glass"><h2>${C ? 'NEXT' : 'FIRST'} TRACK · ${TRACKS[nextI].n.toUpperCase()}</h2><div class="tp"><div class="tp-mapbox"><canvas class="tp-map" width="720" height="400"></canvas></div><div class="tp-info">${legendHtml(this.trackFor(nextI))}</div></div>
+        <h2 style="margin-top:12px">YOUR CAR</h2>${(() => { const d = CARS.find(c => c.id === P.car), pt = paintOf(P.car); return `<div class="carcard"><img src="${this.thumb(P.car, pt.c, pt.s)}"><div style="flex:1"><b>${d.n}</b><small>${d.d}</small></div><button class="btn ghost sm" data-act="garage:1">CHANGE</button></div>`; })()}
         <div class="startbar">${C ? `<button class="btn ghost" data-act="abandon:${cup.id}">ABANDON</button>` : ''}<button class="btn big" data-act="cuprace:${cup.id}" data-primary>${C ? 'START RACE ' + (C.idx + 1) : 'START CUP'}</button></div></div></div></div>`;
   }
   startCupRace(id) {
     const P = this.P, cup = CUPS.find(c => c.id === id);
     if (!P.career || P.career.cup !== id) {
-      const names = [...BOT_NAMES].sort(() => rnd() - .5).slice(0, 7), pool = CARS.filter(c => c.id !== P.car).sort(() => rnd() - .5);
+      const names = Array.from({ length: 7 }, (_, k) => botName(k)), pool = CARS.filter(c => c.id !== P.car).sort(() => rnd() - .5);
       const roster = names.map((n, k) => ({ name: n, carId: pool[k % pool.length].id, color: BOT_COLORS[k % BOT_COLORS.length], stripe: ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][k % 4] }));
       P.career = { cup: id, idx: 0, pts: Object.fromEntries([[P.name, 0], ...roster.map(r => [r.name, 0])]), results: [], roster };
     }
@@ -606,21 +692,22 @@ export class Menu {
     const P = this.P, slot = p.slot || 1, cur = slot === 2 ? P.car2 : P.car, view = p.view || cur;
     const d = CARS.find(c => c.id === view), owned = owns(view), up = upgradesOf(view), pt = paintOf(view);
     const list = CARS.map(c => {
-      const o = owns(c.id), pp = paintOf(c.id);
-      return `<div class="g-car ${c.id === view ? 'on' : ''} ${o ? '' : 'locked'}" data-act="gview:${c.id}"><img src="${this.thumb(c.id, pp.c, pp.s)}"><div><b>${c.n}</b><small>${o ? (c.id === cur ? '✔ SELECTED' : 'OWNED') : '₵ ' + fmtNum(c.price)}</small></div></div>`;
+      const o = owns(c.id), pp = paintOf(c.id), lv = carLevelOk(c);
+      return `<div class="g-car ${c.id === view ? 'on' : ''} ${o ? '' : 'locked'}" data-act="gview:${c.id}"><img src="${this.thumb(c.id, pp.c, pp.s)}"><div><b>${c.n}</b><small>${o ? (c.id === cur ? '✔ SELECTED' : 'OWNED') : lv ? '₵ ' + fmtNum(c.price) : '🔒 LEVEL ' + c.lvl}</small></div></div>`;
     }).join('');
     const statRow = (n, base, withUp, max) => `<div class="stat"><span>${n}</span><div class="bar"><i class="up" style="width:${clamp(withUp / max * 100, 4, 100)}%"></i><i style="width:${clamp(base / max * 100, 4, 100)}%"></i></div></div>`;
     const stats = statRow('Top speed', d.vt, d.vt * (1 + .03 * up.engine), 82) + statRow('Accel', d.pw, d.pw * (1 + .055 * up.engine), 18.5) + statRow('Grip', d.gr, d.gr * (1 + .045 * up.tires), 1.75) + statRow('Aero', d.ds, d.ds, .0065) + statRow('Drift', d.dr, d.dr, 1.4) + statRow('Toughness', d.mass, d.mass * (1 + .12 * up.armor), 2);
     const upg = owned ? UPGRADES.map(u => {
-      const l = up[u.id], cost = u.cost[l];
-      return `<div class="upg"><div><b>${u.n}</b> <div class="pips">${[0, 1, 2].map(k => `<i class="${k < l ? 'on' : ''}"></i>`).join('')}</div><small>${u.d}</small></div>${l < 3 ? `<button class="btn sm" data-act="upg:${view}:${u.id}" ${P.credits < cost ? 'disabled' : ''}>₵${fmtNum(cost)}</button>` : '<b style="color:var(--g)">MAX</b>'}</div>`;
+      const l = up[u.id], cost = u.cost[l], need = l < 3 ? u.lvl[l] : 0, lvOk = isFull() || level() >= need;
+      return `<div class="upg"><div><b>${u.n}</b> <div class="pips">${[0, 1, 2].map(k => `<i class="${k < l ? 'on' : ''}"></i>`).join('')}</div><small>${u.d}</small></div>${l >= 3 ? '<b style="color:var(--g)">MAX</b>' : lvOk ? `<button class="btn sm" data-act="upg:${view}:${u.id}" ${P.credits < cost ? 'disabled' : ''}>₵${fmtNum(cost)}</button>` : `<button class="btn sm ghost" data-act="levels" title="Reach level ${need} to buy this step">🔒 LV ${need}</button>`}</div>`;
     }).join('') : '<div class="desc">Buy this car to upgrade and paint it.</div>';
     const ed = this.paintEd || 'c';
     const paint = owned ? `<div class="seg" style="margin-bottom:8px"><button class="${ed === 'c' ? 'on' : ''}" data-act="ped:c">BODY</button><button class="${ed === 's' ? 'on' : ''}" data-act="ped:s">STRIPE</button></div>
       <div class="sw">${PAL.map(c => `<button style="background:${c}" class="${pt[ed].toLowerCase() === c ? 'on' : ''}" data-act="paint:${view}:${c}"></button>`).join('')}</div>
-      ${this.picker(view, pt[ed])}` : '';
+      ${isFull() || level() >= PAINT_LVL ? this.picker(view, pt[ed]) : `<div class="desc">🔒 The custom colour mixer unlocks at level ${PAINT_LVL}. <button class="btn ghost sm" data-act="levels">LEVELS</button></div>`}` : '';
     let action;
-    if (!owned) action = `<button class="btn big" data-act="buy:${view}" data-primary ${P.credits < d.price ? 'disabled' : ''}>BUY ₵${fmtNum(d.price)}</button>`;
+    if (!owned && !carLevelOk(d)) action = `<button class="btn big ghost" data-act="levels">🔒 REACH LEVEL ${d.lvl}</button>`;
+    else if (!owned) action = `<button class="btn big" data-act="buy:${view}" data-primary ${P.credits < d.price ? 'disabled' : ''}>BUY ₵${fmtNum(d.price)}</button>`;
     else if (view !== cur) action = `<button class="btn big" data-act="pick:${view}:${slot}" data-primary>SELECT</button>`;
     else action = `<button class="btn big ghost" data-act="back" data-primary data-back="${p.ret || 'main'}">✔ SELECTED</button>`;
     return `<div class="screen garage">${this.topbar('GARAGE' + (slot === 2 ? ' · PLAYER 2' : ''), p.ret || 'main')}
@@ -667,7 +754,7 @@ export class Menu {
     const P = this.P, tab = this.recTab || 'laps';
     let body = '';
     if (tab === 'laps') {
-      body = `<div class="standings">${TRACKS.map(t => `<div><b></b><u style="background:${THEMES[t.theme].sky[1]}"></u><span>${t.n}</span><span></span><b>${fmtTime(P.best[t.id + 'F'])}</b></div>`).join('')}</div>`;
+      body = `<div class="standings rec"><div class="hd"><b></b><u style="border:0"></u><span>TRACK</span><span>BEST LAP</span><b>BEST DRIFT LAP</b></div>${TRACKS.map(t => `<div><b></b><u style="background:${THEMES[t.theme].sky[1]}"></u><span>${t.n}</span><span>${fmtTime(P.laps[t.id]?.t)}</span><b>${P.drift[t.id] ? fmtNum(P.drift[t.id].s) : '—'}</b></div>`).join('')}</div>`;
     } else if (tab === 'ach') {
       const n = ACHIEVEMENTS.filter(a => P.ach[a.id]).length;
       body = `<div class="desc">${n} / ${ACHIEVEMENTS.length} unlocked</div><div class="ach">${ACHIEVEMENTS.map(a => `<div class="${P.ach[a.id] ? 'got' : ''}"><span class="ic">${ACH_ICON[a.id] || '🏆'}</span><div><b>${a.n}</b><small>${a.d}</small></div></div>`).join('')}</div>`;
@@ -695,12 +782,13 @@ export class Menu {
       <div class="keys">${KEY_HELP.solo}<br>${KEY_HELP.pad}</div></div>`;
   }
   scr_settings() {
-    return `<div class="screen">${this.topbar('<span class="gear" data-act="gear"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.2 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" fill="currentColor"/></svg></span>SETTINGS')}
+    return `<div class="screen">${this.topbar('<span class="gear"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.2 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" fill="currentColor"/></svg></span>SETTINGS')}
       <div class="set-grid">
         ${cloud.enabled ? `<div class="panel glass acct-card"><div class="tut-ic">☁</div>${this.accountLine(true)}</div>` : ''}
+        ${this.ownerCard()}
         <div class="panel glass tut-card"><div class="tut-ic">🎓</div><div><b>Driving school</b><small>One guided lap of Sakura Park: accelerate, steer, brake, drift, nitro, split routes and resets. Takes about a minute.</small></div><button class="btn" data-act="tutorial">PLAY TUTORIAL</button></div>
         <div class="panel glass" style="overflow:auto">${this.settingsBody()}
-        <div class="startbar" style="justify-content:space-between"><button class="btn ghost sm" data-act="wipe">RESET PROGRESS</button><button class="btn" data-act="back" data-back="main" data-primary>DONE</button></div></div></div></div>`;
+        <div class="startbar" style="justify-content:space-between"><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" data-act="wipe">RESET PROGRESS</button><button class="btn ghost sm" data-act="code">REDEEM CODE</button></span><button class="btn" data-act="back" data-back="main" data-primary>DONE</button></div></div></div></div>`;
   }
 
   // ── overlays ──
@@ -736,9 +824,15 @@ export class Menu {
     else if (me) title = me.pos === 1 ? '🏆 VICTORY!' : ordinal(me.pos) + ' PLACE';
     const sub = `${TRACKS[res.track].n} · ${res.online ? 'Online · ' : ''}${{ race: 'Race', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[res.mode]}${res.newRecord ? ' · <b style="color:var(--y)">NEW RECORD</b>' : ''}`;
     const rows = res.mode === 'trial' || res.mode === 'drift' || res.mode === 'tutorial' ? '' : `<div class="rtab"><div class="hd"><b>POS</b><u style="border:0"></u><span>DRIVER</span><span>TIME</span><span>BEST LAP</span></div>${res.rows.map(r => `<div class="${r.player >= 0 ? 'me' : ''}"><b>${r.pos}</b><u style="background:${r.color}"></u><span>${r.name} <small>${CARS.find(c => c.id === r.car).n}</small></span><span>${r.eliminated ? 'OUT' : r.time == null ? '—' : r.pos === 1 ? fmtTime(r.time) : '+' + (r.gap ?? 0).toFixed(2) + 's'}</span><span>${fmtTime(r.best)}</span></div>`).join('')}</div>`;
-    const trial = res.mode === 'trial' && me ? `<div class="rewards"><div><small>BEST LAP</small><b>${fmtTime(me.best)}</b></div><div><small>RECORD</small><b>${fmtTime((P.ttBest || {})[res.trackKey] ?? P.best[res.trackKey])}</b></div>${cloud.enabled ? `<div id="lbres" data-key="${res.trackKey}"><small>GLOBAL RANK</small><b>—</b></div>` : ''}</div>` : '';
-    if (res.mode === 'trial' && cloud.enabled) { flushLeaderboard().then(() => fetchBoard(res.trackKey, true)).then(() => this.cloudChanged()); setTimeout(() => this.cloudChanged(), 0); }
-    const rew = !res.split ? `<div class="rewards"><div><small>CREDITS</small><b>+₵${fmtNum(out.credits)}</b></div><div><small>XP</small><b>+${out.xp}</b></div><div><small>BANK</small><b>₵${fmtNum(P.credits)}</b></div></div><div class="desc" style="text-align:center">${out.lines.join(' · ')}</div>` : '';
+    // records: lap time (any mode) or best drift lap, with the world rank once posted
+    const tk = res.trackKey, isDrift = res.mode === 'drift', lbKind = isDrift ? 'drift' : 'laps';
+    const showRec = me && res.mode !== 'tutorial' && (res.mode === 'trial' || isDrift || res.newRecord);
+    const rank = cloud.enabled ? `<div id="lbres" data-kind="${lbKind}" data-track="${tk}"><small>WORLD RANK</small><b>—</b></div>` : '';
+    const trial = !showRec ? '' : isDrift
+      ? `<div class="rewards"><div><small>BEST LAP SCORE</small><b>${fmtNum((res.driftLap || {})[0] || 0)}</b></div><div><small>RECORD</small><b>${P.drift[tk] ? fmtNum(P.drift[tk].s) : '—'}</b></div>${rank}</div>`
+      : `<div class="rewards"><div><small>BEST LAP</small><b>${fmtTime(me.best)}</b></div><div><small>RECORD</small><b>${fmtTime(P.laps[tk]?.t)}</b></div>${rank}</div>`;
+    if (showRec && cloud.enabled) { flushLeaderboard().then(() => fetchBoard(lbKind, tk, true)).then(() => this.cloudChanged()); setTimeout(() => this.cloudChanged(), 0); }
+    const rew = !res.split ? `<div class="rewards"><div><small>CREDITS</small><b>+₵${fmtNum(out.credits)}</b></div><div><small>XP</small><b>+${out.xp}</b></div><div><small>BANK</small><b>₵${fmtNum(P.credits)}</b></div></div><div class="desc" style="text-align:center">${out.lines.join(' · ')}</div>${out.levelUp ? `<div class="lvup">⭐ LEVEL ${out.levelUp.to} · +₵${fmtNum(out.levelUp.credits)} <small>see unlocks</small></div>` : ''}` : '';
     let cup = '';
     if (out.cupDone) {
       const { cup: c, table, myPos, prize } = out.cupDone;
@@ -782,21 +876,16 @@ export class Menu {
       case 'track': q.track = +b; if (q.weather !== 'auto' && THEMES[TRACKS[+b].theme].space && (q.weather === 'rain' || q.weather === 'snow')) q.weather = 'auto'; save(); re(); break;
       case 'tutorial': this.startTutorial(); break;
       case 'tscroll': { const st = this.ui.querySelector('.tracks'); if (st) st.scrollBy({ left: +b * st.clientWidth * .85, behavior: 'smooth' }); break; }
-      case 'gear': {
-        const now = performance.now();
-        if (now - (this.gT || 0) > 1400) this.gN = 0;
-        this.gT = now; this.gN = (this.gN || 0) + 1;
-        if (this.gN >= 7) { this.gN = 0; this.vault(); }
-        break;
-      }
-      case 'vgo': this.vaultSubmit(); break;
-      case 'vclose': this.closeOverlay(); break;
-      case 'vlock': delete P.cal; setFull(false); saveNow(); this.closeOverlay(); re(); break;
+      case 'levels': if (app.state === 'race' || this.screen === 'levels') break; this.closeOverlay(); this.show('levels', { ret: this.screen || 'main', retParams: this.params }); break;
+      case 'code': this.codeModal(); break;
+      case 'vgo': this.codeSubmit(); break;
+      case 'vclose': this.coding = false; this.closeOverlay(); break;
+      case 'omode': if (setMode(b)) { this.thumbCache = {}; app.globalToast(b === 'owner' ? '👑' : '🙂', b === 'owner' ? 'OWNER MODE' : 'NORMAL PLAYER', b === 'owner' ? 'Owner progress loaded' : 'Playing with normal progress · same account and name'); } re(); break;
       case 'set': q[b] = b === 'diff' ? +c : c; if (b === 'mode' && c === 'elim') q.bots = Math.max(q.bots, 5); save(); re(); break;
       case 'step': {
         const kind = this.params.kind;
         if (b === 'laps') q.laps = clamp(q.laps + +c, 1, 20);
-        if (b === 'bots') q.bots = clamp(q.bots + +c, kind === 'split' ? 0 : 1, kind === 'split' ? 10 : 11);
+        if (b === 'bots') q.bots = clamp(clamp(q.bots, 0, MAX_BOTS) + +c, kind === 'split' ? 0 : 1, MAX_BOTS);
         save(); re(); break;
       }
       case 'toggle': q[b] = !q[b]; save(); re(); break;
@@ -805,13 +894,13 @@ export class Menu {
       case 'gview': this.params.view = b; re(); break;
       case 'buy': {
         const d = CARS.find(x => x.id === b);
-        if (P.credits >= d.price && !owns(b)) { P.credits -= d.price; P.owned.push(b); sfx.buy(); if (P.owned.length === CARS.length) app.achieve('collector'); saveNow(); re(); } else sfx.deny();
+        if (P.credits >= d.price && !owns(b) && carLevelOk(d)) { P.credits -= d.price; P.owned.push(b); sfx.buy(); if (P.owned.length === CARS.length) app.achieve('collector'); saveNow(); re(); } else sfx.deny();
         break;
       }
       case 'pick': if (+c === 2) P.car2 = b; else P.car = b; save(); this.params.view = null; this.show(this.params.ret || 'main', this.params.retParams || {}); break;
       case 'upg': {
         const up = upgradesOf(b), u = UPGRADES.find(x => x.id === c), cost = u.cost[up[c]];
-        if (up[c] < 3 && P.credits >= cost) { P.credits -= cost; up[c]++; P.upgrades[b] = up; sfx.buy(); saveNow(); re(); } else sfx.deny();
+        if (up[c] < 3 && P.credits >= cost && (isFull() || level() >= u.lvl[up[c]])) { P.credits -= cost; up[c]++; P.upgrades[b] = up; sfx.buy(); saveNow(); re(); } else sfx.deny();
         break;
       }
       case 'ped': this.paintEd = b; re(); break;
@@ -824,7 +913,7 @@ export class Menu {
       case 'rtab': this.recTab = b; re(); break;
       case 'sset': P.settings[b] = b === 'camera' ? +c : c; app.applySettings(); if (this.overlay) this.pauseOverlay(true); else re(); break;
       case 'stog': P.settings[b] = !P.settings[b]; app.applySettings(); if (this.overlay) this.pauseOverlay(true); else re(); break;
-      case 'wipe': if (confirm('Reset ALL progress (credits, cars, records, achievements)? This cannot be undone.')) { resetProfile(); location.reload(); } break;
+      case 'wipe': if (confirm('Reset ALL progress (credits, levels, cars, records, achievements and used codes)?' + (cloud.user?.google ? ' Your Google account is reset too.' : '') + ' This cannot be undone.')) { resetProfile(); this.thumbCache = {}; app.globalToast('↺', 'PROGRESS RESET', 'Starting fresh'); this.show('main'); } break;
       // pause / results
       case 'resume': app.pause(false); break;
       case 'psettings': this.pauseOverlay(true); break;
@@ -843,15 +932,16 @@ export class Menu {
       case 'olink': this.copyText(location.origin + location.pathname + '?join=' + net.code, 'Invite link copied'); break;
       case 'otrack': this.netTrack(+b); break;
       case 'oset': net.setSettings({ [b]: b === 'diff' ? +c : c }); break;
-      case 'ostep': { const S = net.settings; if (b === 'laps') net.setSettings({ laps: clamp(S.laps + +c, 1, 10) }); if (b === 'bots') net.setSettings({ bots: clamp(S.bots + +c, 0, 12 - net.players.length) }); break; }
+      case 'ostep': { const S = net.settings; if (b === 'laps') net.setSettings({ laps: clamp(S.laps + +c, 1, 10) }); if (b === 'bots') net.setSettings({ bots: clamp(clamp(S.bots | 0, 0, MAX_BOTS) + +c, 0, Math.min(MAX_BOTS, 12 - net.players.length)) }); break; }
+      case 'okick': { const pl = net.players.find(x => x.id === b); if (pl && confirm(`Remove ${pl.name} from the lobby?`)) net.kick(b); break; }
       case 'otog': net.setSettings({ [b]: !net.settings[b] }); break;
       case 'olobby': this.closeOverlay(); app.quitRace(null); this.show('online'); break;
       case 'oquit': this.closeOverlay(); app.quitRace(null); this.show('online'); break;
       case 'gsignin': signInGoogle(); break;
       case 'gsignout':
-        if (confirm('Sign out? Your progress stays saved in your Google account and this computer goes back to a fresh profile.')) signOutCloud().then(() => { resetProfile(); location.reload(); });
+        if (confirm('Sign out? Your progress stays saved in your Google account and this computer goes back to a fresh profile.')) signOutCloud().then(() => { resetProfile(true); location.reload(); });
         break;
-      case 'lbrefresh': fetchBoard(b, true); break;
+      case 'lbrefresh': fetchBoard(b, c, true); break;
       case 'endsession': this.closeOverlay(); app.race.paused = false; app.race.resultsShown = true; app.onRaceEnd(app.race.results()); break;
     }
   }
