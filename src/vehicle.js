@@ -97,6 +97,9 @@ export class Car {
     const draftF = this.drafting ? 1.07 : 1;
     let vtop = this.vmax * hpF * (boosting ? 1.2 * (this.nitroOn ? this.nitroPower * .95 : 1) : 1) * draftF * (this.slowT > 0 ? .7 : 1) * (this.offroad ? .78 : 1) * (this.rough && !dirtProof ? .93 : 1);
     if (inPitLane) vtop = Math.min(vtop, PHYS.PIT_SPEED);
+    // pit boxes: slow right down while the crew works on the car
+    this.inBox = inPitLane && this.li >= T.pit.box0 && this.li <= T.pit.box1 && this.lat > T.pitDivider;
+    if (this.inBox) vtop = Math.min(vtop, PHYS.PIT_BOX_SPEED);
     let af = 0;
     if (throttle > 0) af += this.pw * hpF * fuelF * slowF * throttle * Math.max(0, 1 - Math.pow(Math.max(vf, 0) / vtop, 2.4));
     if (boosting && vf < vtop) af += this.pw * (this.nitroOn ? .85 * this.nitroPower : 1.05);
@@ -104,7 +107,7 @@ export class Car {
     if (brake > 0) af -= vf > 1 ? 27 * brake : (vf > -13 ? this.pw * .55 * brake : 0);
     const s = Math.sign(vf);
     af -= s * (.35 + .00018 * vf * vf + (this.offroad ? 1.6 + .006 * vf * vf : 0));
-    if (vf > vtop + 1) af -= (vf - vtop) * (inPitLane ? 6 : 1.4); // speed limiter / over-speed decay
+    if (vf > vtop + 1) af -= (vf - vtop) * (this.inBox ? 9 : inPitLane ? 6 : 1.4); // speed limiter / over-speed decay
     if (c.drift && !this.drifting && canDrive) af -= 5 * Math.min(1, sp / 10);
     // slope
     // vertical profile under the car: grade and vertical curvature (crests < 0 < dips)

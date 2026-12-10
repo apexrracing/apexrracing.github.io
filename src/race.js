@@ -371,8 +371,7 @@ export class Race {
       const prevLights = prev <= 3.0 ? clamp(Math.floor((3.0 - prev) / .6) + 1, 0, 5) : 0;
       if (lights !== prevLights && lights > 0) { this.world.setStartLights(lights, false); sfx.count(); }
       for (const v of this.views) {
-        const num = this.cd <= 3 ? Math.ceil(this.cd) : 0;
-        v.hud.countdown(num > 0 && num <= 3 ? String(num) : '', 'num');
+        v.hud.startLights(lights, this.cd <= 3.6);
       }
       // launch control: rev in the last moment for a perfect start
       for (const h of this.humans) {
@@ -428,9 +427,14 @@ export class Race {
       if (this.started && facing < -.2 && c.sp > 3) c.wrongT = (c.wrongT || 0) + dt; else c.wrongT = Math.max(0, (c.wrongT || 0) - dt * 2);
       c.wrongWay = c.wrongT > 1.2;
       // pit service
-      if (this.wear && c.inPit && c.sp < PHYS.PIT_SPEED + 1) {
-        c.fuel = Math.min(100, c.fuel + dt * 26); c.tire = Math.min(100, c.tire + dt * 26); c.hp = Math.min(PHYS.MAX_HP, c.hp + dt * 13);
-      }
+      // pit boxes (every mode): hull, fuel and tyres are brought back to full, plus a quarter of nitro per stop
+      if (c.inBox && !c.finished && c.dead <= 0 && c.sp < PHYS.PIT_BOX_SPEED + 2) {
+        const was = c.hp < PHYS.MAX_HP - .5 || c.fuel < 99.5 || c.tire < 99.5;
+        c.fuel = Math.min(100, c.fuel + dt * 60); c.tire = Math.min(100, c.tire + dt * 60); c.hp = Math.min(PHYS.MAX_HP, c.hp + dt * 60);
+        if (c.fuel >= 100) c.fuelOut = null;
+        if (!c.pitNitro) { c.pitNitro = true; c.nitro = Math.min(1, (c.nitro || 0) + .25); }
+        if (was && c.hp >= PHYS.MAX_HP && c.fuel >= 100 && c.tire >= 100 && c.player >= 0) { this.notify(c, 'SERVICE COMPLETE · GO!', 'good'); sfx.boost?.(1); }
+      } else if (!c.inPit && this.track.pitBlend[c.li] === 0) c.pitNitro = false;
       // slipstream: a car 4-26 m ahead in our wake
       c.drafting = false;
       if (this.started && c.sp > 25) {
@@ -574,7 +578,7 @@ export class Race {
   go() {
     this.started = true; this.env.started = true; this.cd = 0;
     this.world.setStartLights(5, true); sfx.go();
-    for (const v of this.views) { v.hud.countdown('GO!', 'go'); setTimeout(() => v.hud.countdown(''), 900); }
+    for (const v of this.views) { v.hud.startLights('go', true); v.hud.countdown('GO!', 'go'); setTimeout(() => { v.hud.countdown(''); v.hud.startLights(0, false); }, 1100); }
     for (const h of this.humans) {
       if (h.launchHold != null && h.launchHold < .45) { h.boostT = 1.3; h.boostKind = 'launch'; this.notify(h, 'PERFECT START!', 'boost'); sfx.boost(2); }
       else if (h.launchHold != null && h.launchHold > 1.6) { h.launchPenalty = .7; this.notify(h, 'WHEELSPIN!', 'bad'); }

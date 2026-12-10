@@ -270,10 +270,14 @@ export function buildWorld(track, opts) {
     map: tex(512, 64, (x, w, h) => { x.fillStyle = '#ffd23f'; x.fillRect(0, 0, w, h); x.fillStyle = '#111'; x.font = 'bold 44px "Barlow Condensed", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('APEX ARCADE ULTIMATE', w / 2, h / 2 + 2); }, false),
   }));
   banner.position.set(0, 8.6, -.62); banner.rotation.y = Math.PI; gantry.add(banner);
+  // the light rig: a slim black housing under the beam with five lamps
   const lightMats = [];
+  const rig = new T.Mesh(new T.BoxGeometry(7, 1.3, .4), new T.MeshStandardMaterial({ color: 0x111318, roughness: .6 }));
+  rig.position.set(0, 7.2, -.25); gantry.add(rig);
+  const lampG = new T.CircleGeometry(.42, 24);
   for (let k = 0; k < 5; k++) {
-    const m = new T.MeshStandardMaterial({ color: 0x220000, emissive: 0x000000, emissiveIntensity: 3 });
-    const l = new T.Mesh(new T.CircleGeometry(.42, 18), m); l.position.set((k - 2) * 1.2, 8.6, -.63); l.rotation.y = Math.PI; gantry.add(l); lightMats.push(m);
+    const m = new T.MeshStandardMaterial({ color: 0x2a0a0a, emissive: 0x000000, emissiveIntensity: 3.2, roughness: .3 });
+    const l = new T.Mesh(lampG, m); l.position.set((k - 2) * 1.3, 7.2, -.46); l.rotation.y = Math.PI; gantry.add(l); lightMats.push(m);
   }
   gantry.position.set(xs[0], ys[0], zs[0]); gantry.rotation.y = track.hd[0];
 
@@ -733,9 +737,9 @@ export function buildWorld(track, opts) {
     gripMul: rain ? .88 : snow ? .94 : 1,
     setStartLights(n, green) {
       lightMats.forEach((m, k) => {
-        if (green) { m.color.set(0x002200); m.emissive.set(0x22ff55); }
-        else if (k < n) { m.color.set(0x330000); m.emissive.set(0xff1a1a); }
-        else { m.color.set(0x220000); m.emissive.set(0x000000); }
+        if (green) { m.color.set(0x063010); m.emissive.set(0x1fff5a); }
+        else if (k < n) { m.color.set(0x400808); m.emissive.set(0xff1414); }
+        else { m.color.set(0x1a0606); m.emissive.set(0x000000); }
       });
     },
     focus(x, y, z) {

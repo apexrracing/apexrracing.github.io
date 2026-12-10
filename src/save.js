@@ -137,7 +137,7 @@ export const ownerTier = () => data.codes.ownerfull ? 'ownerfull' : data.codes.o
 export const owns = id => isFull() || data.owned.includes(id);
 export const carLevelOk = c => isFull() || level() >= (c.lvl || 1);
 export const cupOpen = c => isFull() || !c.req || (data.cups[c.req] && data.cups[c.req] <= 3);
-export const trackOpen = t => isFull() || !t.lock || (data.cups[t.lock] && data.cups[t.lock] <= 3);
+export const trackOpen = t => isFull() || !t.lock || !!data.codes.trackhack || (data.cups[t.lock] && data.cups[t.lock] <= 3);
 
 const pickSlot = d => { const o = {}; for (const k of SLOT_KEYS) o[k] = structuredClone(d[k] ?? freshSlot()[k]); return o; };
 // switch between the normal player's progress and the owner's progress (name, records and
@@ -167,6 +167,8 @@ function ownerSlot(base, tier) {
 }
 // apply a verified code. Each code works once per account (a progress reset frees it again).
 export function redeem(id) {
+  // unlimited: ₵5,000 every time, into the progress being played
+  if (id === 'cash5000') { data.credits = (data.credits || 0) + 5000; saveNow(); return { ok: true, title: '₵5,000 ADDED', msg: 'Credits added to your account' }; }
   if (data.codes[id]) return { ok: false, msg: 'This code was already used on this account.' };
   if (id === 'premium') {
     const s = data.mode === 'owner' && data.slot ? data.slot : data; // the normal player's progress
@@ -174,6 +176,7 @@ export function redeem(id) {
     data.codes.premium = Date.now(); saveNow();
     return { ok: true, title: 'PREMIUM UNLOCKED', msg: 'Level 10 reached · ₵10,000 added' };
   }
+  if (id === 'trackhack') { data.codes.trackhack = Date.now(); saveNow(); return { ok: true, title: 'ALL TRACKS UNLOCKED', msg: 'Every track is open in Quick Race, Time Trial, Drift and Online' }; }
   if (id === 'owner' && data.codes.ownerfull) return { ok: false, msg: 'This account already has full owner access. Use the switch in Settings to change between owner and normal player.' };
   if (id === 'owner' || id === 'ownerfull') {
     const hadFull = !!data.codes.ownerfull;

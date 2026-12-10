@@ -180,6 +180,7 @@ export const PHYS = {
   SHOULDER: 3.2,        // run-off beyond the painted edge, before the wall
   PIT_WIDTH: 9,
   PIT_SPEED: 80 / 3.6,
+  PIT_BOX_SPEED: 80 / 3.6, // speed limit inside the pit-box zone, where the car is serviced
   MAX_HP: 100,
   FUEL_RANGE: 6000,     // metres on a full tank at full throttle
   FUEL_RESERVE: 12.5,   // % of a tank you get back after running dry (half a quarter)

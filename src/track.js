@@ -167,6 +167,8 @@ export function buildTrack(def) {
   pit.div0 = pit.full0 + 3; pit.div1 = pit.full1 - 3;
   pit.boxes = [];
   for (let b = 0; b < 5; b++) pit.boxes.push(pit.full0 + Math.round((10 + b * 16) / step));
+  // service zone: from just before the first box to just after the last one
+  pit.box0 = pit.boxes[0] - Math.round(9 / step); pit.box1 = pit.boxes[4] + Math.round(9 / step);
   const pitBlend = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     if (i < pit.in || i > pit.out) pitBlend[i] = 0;

@@ -22,6 +22,7 @@ export class HUD {
         <div class="h-extra glass"></div>
       </div>
       <div class="h-mid">
+        <div class="h-lights"><div class="hl-rig">${'<div class="hl-pod"><i></i></div>'.repeat(5)}</div></div>
         <div class="h-count"></div>
         <div class="h-banner"><b></b><small></small></div>
         <div class="h-warn"></div>
@@ -103,6 +104,13 @@ export class HUD {
   }
   banner(text, sub = '', t = 2) { this.e.bannerB.textContent = text; this.e.bannerS.textContent = sub; this.bannerT = t; this.e.banner.classList.add('on'); }
   flash(v = .9) { this.flashV = Math.max(this.flashV, v); }
+  // start lights: n red lamps lit, or 'go' (all green); hidden when show is false
+  startLights(n, show) {
+    const el = this.e.lights || (this.e.lights = this.e.count.parentElement.querySelector('.h-lights'));
+    const key = show ? n : 'x'; if (this.cache.lights === key) return; this.cache.lights = key;
+    el.classList.toggle('on', !!show); el.classList.toggle('go', n === 'go');
+    el.querySelectorAll('.hl-pod').forEach((p, k) => p.classList.toggle('lit', n === 'go' || k < n));
+  }
   countdown(txt, cls = '') { this.e.count.textContent = txt; this.e.count.className = 'h-count ' + cls + (txt ? ' on' : ''); }
 
   update(dt) {
@@ -196,9 +204,12 @@ export class HUD {
     this.set('warn', e.warn, warn);
     // pit messages
     let pm = '';
-    if (r.wear && !c.finished && c.dead <= 0) {
-      if (c.inPit && (c.fuel < 99.5 || c.tire < 99.5 || c.hp < 99.5)) pm = `<b>PIT SERVICE</b><div class="pbar"><i style="width:${Math.min(c.fuel, c.tire).toFixed(0)}%"></i></div><small>Refuelling · tyres · repairs</small>`;
-      else { const w = []; if (c.fuel < 20) w.push('LOW FUEL'); if (c.tire < 30) w.push('WORN TYRES'); if (c.hp < 25) w.push('HEAVY DAMAGE'); if (w.length) pm = `<b>${w.join(' · ')}</b><small>Pit lane is on the right, just after the start line</small>`; }
+    if (c.inBox && !c.finished && c.dead <= 0) {
+      const lo = Math.min(c.hp / PHYS.MAX_HP * 100, r.wear ? c.fuel : 100, r.wear ? c.tire : 100);
+      pm = lo < 99.5 ? `<b>PIT BOX · SERVICE</b><div class="pbar"><i style="width:${lo.toFixed(0)}%"></i></div><small>${r.wear ? 'Repairs · fuel · tyres · +¼ nitro' : 'Repairs · +¼ nitro'}</small>` : `<b>SERVICE COMPLETE</b><small>Full hull${r.wear ? ', fuel and tyres' : ''} · +¼ nitro</small>`;
+    } else if (r.wear && !c.finished && c.dead <= 0) {
+      const w = []; if (c.fuel < 20) w.push('LOW FUEL'); if (c.tire < 30) w.push('WORN TYRES'); if (c.hp < 25) w.push('HEAVY DAMAGE');
+      if (w.length) pm = `<b>${w.join(' · ')}</b><small>Pit lane is on the right, just after the start line</small>`;
     }
     this.set('pit', e.pit, pm); e.pit.style.display = pm ? '' : 'none';
     // upcoming split: sign 80–260 m before the routes divide

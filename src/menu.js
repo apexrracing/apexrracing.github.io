@@ -248,9 +248,12 @@ export class Menu {
   }
 
   scr_title() {
-    return `<div class="screen title" data-act="title"><div class="logo">APEX<span>ARCADE RACING</span><em>ULTIMATE</em></div>
-      <div class="press">${isTouchDevice() ? 'TAP' : 'PRESS ENTER OR CLICK'} TO START</div>
-      <div class="credit">Keyboard · Gamepad · Touch · Split-screen</div></div>`;
+    const touch = isTouchDevice();
+    return `<div class="screen title" data-act="title">
+      <div class="tt-top"><div class="tt-logo"><i>APEX</i><span><b>ARCADE RACING</b><em>ULTIMATE</em></span></div>
+        <div class="tt-sub">${TRACKS.length} tracks · ${CARS.length} cars · career · online · split-screen</div></div>
+      <div class="tt-bot"><div class="tt-press">${touch ? 'TAP ANYWHERE TO START' : '<kbd>ENTER</kbd> PRESS TO START'}</div>
+        <div class="credit">${touch ? 'Touch · Gamepad' : 'Keyboard · Gamepad · Touch'}</div></div></div>`;
   }
 
   scr_main() {
@@ -563,7 +566,7 @@ export class Menu {
     const r = redeem(id);
     if (!r.ok) { saveNow(); sfx.deny(); msg.textContent = r.msg; return; }
     this.coding = false; this.closeOverlay(); sfx.levelUp(); this.thumbCache = {};
-    this.app.globalToast(id === 'premium' ? '⭐' : '👑', r.title, r.msg);
+    this.app.globalToast({ premium: '⭐', cash5000: '₵', trackhack: '🗺' }[id] || '👑', r.title, r.msg);
     this.show(this.screen, this.params);
   }
   // owner accounts can switch between the owner progress and a normal player's progress
