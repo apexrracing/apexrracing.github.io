@@ -183,7 +183,7 @@ export const PHYS = {
   PIT_BOX_SPEED: 80 / 3.6, // speed limit inside the pit-box zone, where the car is serviced
   MAX_HP: 100,
   FUEL_RANGE: 6000,     // metres on a full tank at full throttle
-  FUEL_RESERVE: 12.5,   // % of a tank you get back after running dry (half a quarter)
+  FUEL_RESERVE: 75,     // % of a tank you get back after running dry (4.5 km of the 6 km range)
   G: 9.8,
   GRAV: 1.5,            // arcade gravity multiplier (airborne fall + slope pull)
 };

@@ -47,7 +47,7 @@ Races use at most 8 bots (BOT 1 … BOT 8).
 
 - **Levels**: every race gives XP. Each level pays credits, and some levels unlock cars, upgrade steps or the custom paint mixer. Click the **LV** chip at the top to see what every level unlocks and how much XP is left.
 - **World leaderboards**: your best lap on each track, from any mode, is posted to the world leaderboard. Drift Attack has its own board for the best single-lap score. In Time Trial your hull is repaired every lap, but your nitro is not refilled.
-- **Wear** (Quick Race option): a full tank lasts about 6 km. Run dry and the engine dies: the car rolls to a stop, waits 2 seconds, then continues on a reserve of 12.5% of a tank. Worn tyres grip less and steer more slowly. Driving through the pit boxes (in every mode) keeps you at the 80 km/h pit limit and brings hull, fuel and tyres back to full, plus a quarter of nitro per stop.
+- **Wear** (Quick Race option): a full tank lasts about 6 km. Run dry and the engine dies: the car rolls to a stop, waits 2 seconds, then continues with enough fuel for another 4.5 km. Worn tyres grip less and steer more slowly. Driving through the pit boxes (in every mode) keeps you at the 80 km/h pit limit and brings hull, fuel and tyres back to full, plus a quarter of nitro per stop.
 - **Google sign-in** (Settings) keeps levels, cars, upgrades, credits, records, ghosts and used codes on every device. Settings stay on each device.
 - **Codes**: Settings → Redeem code. Each code works once per account; Reset progress frees the codes again. Owner codes add an owner/normal-player switch in Settings that keeps the same account and name.
 
