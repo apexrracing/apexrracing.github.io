@@ -1,6 +1,6 @@
 // Entry point: renderer, main loop, app state machine, rewards & achievements.
 import * as THREE from 'three';
-import { CARS, TRACKS, CUPS, POINTS, DIFFICULTY, ACHIEVEMENTS, BOT_COLORS, levelReward } from './config.js';
+import { CARS, TRACKS, CUPS, POINTS, DIFFICULTY, ACHIEVEMENTS, badgeHtml, BOT_COLORS, levelReward } from './config.js';
 import { profile, save, saveNow, level, upgradesOf, paintOf, unlock, payLevels } from './save.js';
 import { initInput, pollInput, endFrame, pausePressed, isTouchDevice, setupTouch, resetTouch, touchMap, keyPressed, KEY_HELP } from './input.js';
 import { initAudio, setVolumes, suspendAudio, sfx, music } from './audio.js';
@@ -24,7 +24,7 @@ const app = {
   achieve(id) {
     unlock(id, () => {
       const a = ACHIEVEMENTS.find(x => x.id === id); if (!a) return;
-      sfx.achievement(); globalToast('🏆', 'ACHIEVEMENT UNLOCKED', a.n + ' — ' + a.d);
+      sfx.achievement(); globalToast(badgeHtml(id, 'big'), 'ACHIEVEMENT UNLOCKED', a.n + ' — badge unlocked, wear it from Records');
     });
   },
   applySettings() {

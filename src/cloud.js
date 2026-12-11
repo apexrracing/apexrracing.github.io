@@ -144,7 +144,7 @@ function mergeSlot(a, b, aNewer) {
 const slotOf = d => { const o = {}; for (const k of SLOT_KEYS) o[k] = d[k]; return o; };
 function mergeInto(local, remote) {
   const localNewer = (local.rev || 0) >= (remote.rev || 0), newer = localNewer ? local : remote;
-  for (const k of ['name', 'nick', 'quick', 'banner']) if (newer[k] !== undefined) local[k] = newer[k];
+  for (const k of ['name', 'nick', 'quick', 'badges']) if (newer[k] !== undefined) local[k] = newer[k];
   local.nickChanges = Math.max(local.nickChanges || 0, remote.nickChanges || 0);
   local.codes = minMap(local.codes, remote.codes);
   local.tutDone = !!(local.tutDone || remote.tutDone);

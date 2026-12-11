@@ -754,12 +754,19 @@ body:has(#touch.on) .h-bigmap { top: calc(96px + env(safe-area-inset-top)); bott
 .h-bmtop { flex-wrap: wrap; row-gap: 2px; }
 body:has(#touch.on) #hudRoot .h-lights { top: calc(108px + env(safe-area-inset-top)); }
 
-/* name banners */
-.bnr { display: inline-block; padding: 2px 7px 1px; border-radius: 3px; font: 800 11px/1.25 var(--disp); letter-spacing: .06em; color: #fff; background: var(--bc); vertical-align: middle; text-transform: uppercase; white-space: nowrap; box-shadow: inset 0 -2px 0 rgba(0,0,0,.18); }
-.bpick { display: inline-block; margin-top: 4px; border: 0; background: none; padding: 0; cursor: pointer; font: 700 12px var(--disp); color: var(--acc); }
-.bpick.off .bnr { filter: grayscale(1); opacity: .35; } .bpick.on .bnr { outline: 2px solid var(--acc); outline-offset: 1px; }
-.bpick:not(.off):hover .bnr { filter: brightness(1.12); }
-.bwear { margin: 4px 0 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
-.nicknote { margin: -2px 0 8px; display: flex; gap: 6px; align-items: center; } .nicknote small { opacity: .75; font-size: 12px; } .nicknote a { color: var(--acc); }
-.chip.bchip { padding: 4px 6px; background: transparent; border: 0; cursor: pointer; }
-.ach .bpick { display: block; width: max-content; }
+/* achievement badges */
+img.bdg { width: 20px; height: 20px; vertical-align: middle; filter: drop-shadow(0 1px 1px rgba(0,0,0,.25)); }
+img.bdg + img.bdg { margin-left: 2px; }
+img.bdg.big { width: 44px; height: 44px; flex: none; }
+.ach > div:not(.got) img.bdg { filter: grayscale(1); opacity: .3; }
+.ach > div.got { cursor: pointer; } .ach > div.got:hover { filter: brightness(1.03); }
+.ach > div.worn { box-shadow: inset 3px 0 0 var(--acc), 0 0 0 2px var(--acc); }
+.ach em { display: block; margin-top: 3px; font: 800 10px var(--disp); letter-spacing: .12em; font-style: normal; color: var(--acc); }
+.bwear { margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.bwear > b { font: 800 14px var(--disp); letter-spacing: .14em; } .bwear small { flex: 1 1 260px; font-size: 12px; opacity: .75; }
+.bslots { display: flex; gap: 8px; }
+.bslot { width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
+.bslot.empty { border: 2px dashed var(--ln2); }
+.bdgs { font-style: normal; white-space: nowrap; }
+.nicknote { margin: -2px 0 8px; display: flex; gap: 4px; align-items: center; } .nicknote small { opacity: .75; font-size: 12px; margin-left: 4px; } .nicknote a { color: var(--acc); }
+.chip.bchip { padding: 2px 6px; background: transparent; border: 0; cursor: pointer; } .chip.bchip img.bdg { width: 26px; height: 26px; }

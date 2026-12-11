@@ -1,11 +1,11 @@
 // All front-end screens plus the 3D showroom that sits behind them.
 import * as THREE from 'three';
-import { CARS, TRACKS, THEMES, CUPS, DIFFICULTY, UPGRADES, ACHIEVEMENTS, BOT_COLORS, POINTS, MAX_BOTS, botName, MAX_LEVEL, PAINT_LVL, levelReward, BANNERS, bannerHtml, NAME_FREE, NAME_COST } from './config.js';
+import { CARS, TRACKS, THEMES, CUPS, DIFFICULTY, UPGRADES, ACHIEVEMENTS, BOT_COLORS, POINTS, MAX_BOTS, botName, MAX_LEVEL, PAINT_LVL, levelReward, BADGES, MAX_BADGES, badgeHtml, badgesHtml, NAME_FREE, NAME_COST } from './config.js';
 import { buildTrack } from './track.js';
 import { drawTrack, fitTrack, trackStats, legendHtml } from './mapdraw.js';
 import { buildCar, repaint, disposeCar } from './carModels.js';
 import { getEnvMap } from './world.js';
-import { profile, save, saveNow, level, levelXp, upgradesOf, paintOf, resetProfile, owns, cupOpen, trackOpen, isFull, carLevelOk, ownerTier, setMode, redeem, bannerOk, myBanner, nickCost, renameNick } from './save.js';
+import { profile, save, saveNow, level, levelXp, upgradesOf, paintOf, resetProfile, owns, cupOpen, trackOpen, isFull, carLevelOk, ownerTier, setMode, redeem, badgeOk, myBadges, toggleBadge, nickCost, renameNick } from './save.js';
 import { tryCode, calibAvailable } from './calib.js';
 import { initAudio, sfx, music } from './audio.js';
 import { keyPressed, anyPadPressed, KEY_HELP, isTouchDevice } from './input.js';
@@ -17,7 +17,6 @@ const T = THREE;
 const esc = v => String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const PAL = ['#f2f2f2', '#b9bdc6', '#3a3d46', '#111111', '#d8262f', '#ff6b3d', '#f08c2b', '#ffd23f', '#c9d93a', '#3fb36b', '#17a2b8', '#2fa8ff', '#2f4fd8', '#7a2bd8', '#ff5fa2', '#8a5a32'];
 const TROPHY = { rookie: '🥉', pro: '🥈', expert: '🎖️', elite: '🥇', legend: '🏆' };
-const ACH_ICON = { first_win: '🏁', podium5: '🥇', cup_rookie: '🥉', cup_pro: '🥈', cup_elite: '🥇', cup_legend: '🏆', drift3: '🌀', drift50k: '👑', air: '🛫', moonshot: '🌙', cup_expert: '🎖️', shortcut: '⑂', flawless: '✨', comeback: '🔥', missile5: '🚀', eliminator: '⚔️', ghostbuster: '👻', collector: '🚗', insane_win: '😈', split: '🎮' };
 const WEATHERS = [
   ['auto', 'Auto', 'Track default', 'linear-gradient(160deg,#4a5a9a 0%,#d08a5a 100%)'],
   ['clear', 'Clear', 'Dry, full grip', 'linear-gradient(160deg,#2f8fe8 0%,#9fd4ff 60%,#ffe2a0 100%)'],
@@ -214,7 +213,7 @@ export class Menu {
   topbar(title, back = 'main') {
     const P = this.P, L = level(), x0 = levelXp(L), x1 = levelXp(L + 1);
     return `<div class="topbar">${back ? `<button class="back" data-act="back" data-back="${back}">←</button>` : ''}<h1>${title}</h1><div class="sp"></div>
-      ${myBanner() ? `<button class="chip bchip" data-act="banners" title="Your name banner">${bannerHtml(myBanner())}</button>` : ''}<button class="chip lvl" data-act="levels" title="Levels and unlocks">LV ${L}<div class="xp"><i style="width:${L >= MAX_LEVEL ? 100 : clamp((P.xp - x0) / (x1 - x0) * 100, 0, 100)}%"></i></div></button>
+      ${myBadges().length ? `<button class="chip bchip" data-act="badges" title="Your badges">${badgesHtml(myBadges())}</button>` : ''}<button class="chip lvl" data-act="levels" title="Levels and unlocks">LV ${L}<div class="xp"><i style="width:${L >= MAX_LEVEL ? 100 : clamp((P.xp - x0) / (x1 - x0) * 100, 0, 100)}%"></i></div></button>
       <div class="chip cr">₵ <b>${fmtNum(P.credits)}</b></div></div>`;
   }
 
@@ -375,15 +374,15 @@ export class Menu {
     }
     return P.nick;
   }
-  // name field + banner + what the next rename costs
+  // name field + worn badges + what the next rename costs
   nickRow(cls = '') {
     const cost = nickCost(), left = Math.max(0, NAME_FREE - (this.P.nickChanges || 0));
     const note = cost ? `Name changes cost ₵${fmtNum(NAME_COST)}` : `${left} free name change${left === 1 ? '' : 's'} left`;
-    const b = myBanner();
+    const b = myBadges();
     return `<div class="row ${cls}"><span>Your name</span><input id="onick" class="oinput" maxlength="10" spellcheck="false" autocomplete="off" value="${this.nick()}"></div>
-      <div class="nicknote">${b ? bannerHtml(b) + ' ' : ''}<small>${note} · <a href="#" data-act="banners">${b ? 'change banner' : 'pick a banner'}</a></small></div>`;
+      <div class="nicknote">${badgesHtml(b)}<small>${note} · <a href="#" data-act="badges">${b.length ? 'change badges' : 'wear your badges'}</a></small></div>`;
   }
-  netInfo() { const c = this.playerCfg(1); return { name: this.nick(), b: myBanner(), car: { carId: c.carId, color: c.color, stripe: c.stripe, upgrades: c.upgrades } }; }
+  netInfo() { const c = this.playerCfg(1); return { name: this.nick(), b: myBadges(), car: { carId: c.carId, color: c.color, stripe: c.stripe, upgrades: c.upgrades } }; }
   nickChanged() {
     const i = this.ui.querySelector('#onick'); if (!i) return;
     const v = i.value.replace(/\s+/g, ' ').trim();
@@ -506,7 +505,7 @@ export class Menu {
       const d = CARS.find(c => c.id === pl.car?.carId) || CARS[0];
       const tags = (pl.id === net.hostId ? '<em class="otag">HOST</em>' : '') + (pl.id === net.selfId ? '<em class="otag me">YOU</em>' : '') + (pl.status === 'race' ? '<em class="otag race">RACING</em>' : '') + (pl.away ? '<em class="otag away">RECONNECTING…</em>' : '');
       const kick = host && pl.id !== net.selfId ? `<button class="okick" data-act="okick:${esc(pl.id)}" title="Remove ${esc(pl.name)} from the lobby">✕</button>` : '';
-      return `<div class="${pl.id === net.selfId ? 'me' : ''}"><u style="background:${pl.car?.color || '#888'}"></u><span>${esc(pl.name)} ${bannerHtml(pl.b)}${tags}</span><small>${d.n}</small>${kick}</div>`;
+      return `<div class="${pl.id === net.selfId ? 'me' : ''}"><u style="background:${pl.car?.color || '#888'}"></u><span>${esc(pl.name)} <i class="bdgs">${badgesHtml(pl.b)}</i>${tags}</span><small>${d.n}</small>${kick}</div>`;
     }).join('') + Array.from({ length: MAX_PLAYERS - net.players.length }, () => `<div class="empty"><u></u><span>Open slot</span><small></small></div>`).join('');
     const seg = (key, opts, cur) => `<div class="seg">${opts.map(([v, n]) => `<button class="${cur === v ? 'on' : ''}" ${host ? `data-act="oset:${key}:${v}"` : 'disabled'}>${n}</button>`).join('')}</div>`;
     const step = (label, key, v) => `<div class="row"><span>${label}</span>${host ? `<button class="stp" data-act="ostep:${key}:-1">−</button>` : ''}<b class="v">${v}</b>${host ? `<button class="stp" data-act="ostep:${key}:1">+</button>` : ''}</div>`;
@@ -606,7 +605,7 @@ export class Menu {
       for (const c of CARS) if ((c.lvl || 1) === l && l > 1) r.push({ k: 'car', c, t: c.n, s: c.reward ? 'FREE CAR' : 'NEW CAR' });
       for (let k = 0; k < 3; k++) if (UPGRADES[0].lvl[k] === l && l > 1) r.push({ k: 'upg', t: 'UPGRADE ' + ['I', 'II', 'III'][k], s: 'ALL PARTS' });
       for (const u of UPGRADES) if (u.lvl[0] !== UPGRADES[0].lvl[0]) for (let k = 0; k < 3; k++) if (u.lvl[k] === l) r.push({ k: 'upg', t: u.n.toUpperCase() + ' ' + ['I', 'II', 'III'][k], s: 'NEW PART' });
-      for (const [id, b] of Object.entries(BANNERS)) if (b.lvl === l) r.push({ k: 'banner', id, t: 'NAME BANNER', s: b.t.split(' ·')[0] });
+      for (const [id, b] of Object.entries(BADGES)) if (b.lvl === l) r.push({ k: 'badge', id, t: 'BADGE', s: b.t.split(' ·')[0].toUpperCase() });
       if (l === PAINT_LVL) r.push({ k: 'paint', t: 'PAINT MIXER', s: 'ANY COLOUR' });
       return r;
     };
@@ -614,7 +613,7 @@ export class Menu {
     const tiles = [];
     for (let l = 2; l <= MAX_LEVEL; l++) {
       const got = l <= L, cur = l === L + 1, rw = rewards(l), main = rw[0], big = !!main;
-      const art = !main ? `<div class="rt-coin">₵</div>` : main.k === 'car' ? carImg(main.c) : main.k === 'banner' ? `<div class="rt-ico">${bannerHtml(main.id)}</div>` : `<div class="rt-ico">${main.k === 'upg' ? '🔧' : '🎨'}</div>`;
+      const art = !main ? `<div class="rt-coin">₵</div>` : main.k === 'car' ? carImg(main.c) : main.k === 'badge' ? `<div class="rt-ico">${badgeHtml(main.id, 'big')}</div>` : `<div class="rt-ico">${main.k === 'upg' ? '🔧' : '🎨'}</div>`;
       const need = Math.max(0, levelXp(l) - P.xp);
       tiles.push(`<div class="rt ${got ? 'got' : cur ? 'cur' : 'lock'} ${big ? 'big' : ''} ${l % 5 === 0 ? 'mile' : ''}">
         <div class="rt-n">${l}</div>
@@ -777,11 +776,11 @@ export class Menu {
       body = `<div class="standings rec"><div class="hd"><b></b><u style="border:0"></u><span>TRACK</span><span>BEST LAP</span><b>BEST DRIFT LAP</b></div>${TRACKS.map(t => `<div><b></b><u style="background:${THEMES[t.theme].sky[1]}"></u><span>${t.n}</span><span>${fmtTime(P.laps[t.id]?.t)}</span><b>${P.drift[t.id] ? fmtNum(P.drift[t.id].s) : '—'}</b></div>`).join('')}</div>`;
     } else if (tab === 'ach') {
       const n = ACHIEVEMENTS.filter(a => P.ach[a.id]).length;
-      const sel = myBanner(), lvB = Object.entries(BANNERS).filter(([, b]) => b.lvl);
-      const pick = id => bannerOk(id) ? `<button class="bpick ${sel === id ? 'on' : ''}" data-act="banner:${id}" title="Show this banner beside your name">${bannerHtml(id)}${sel === id ? ' ✓' : ''}</button>` : `<span class="bpick off">${bannerHtml(id)}</span>`;
-      body = `<div class="desc">${n} / ${ACHIEVEMENTS.length} unlocked · every achievement unlocks a banner to show beside your name online. Tap an unlocked banner to wear it.</div>
-        <div class="bwear">Wearing: ${sel ? bannerHtml(sel) + ` <button class="btn ghost sm" data-act="banner:">REMOVE</button>` : '<small>no banner</small>'} · ${lvB.map(([id]) => pick(id)).join(' ')}</div>
-        <div class="ach">${ACHIEVEMENTS.map(a => `<div class="${P.ach[a.id] ? 'got' : ''}"><span class="ic">${ACH_ICON[a.id] || '🏆'}</span><div><b>${a.n}</b><small>${a.d}</small>${pick(a.id)}</div></div>`).join('')}</div>`;
+      const worn = myBadges(), all = [...ACHIEVEMENTS.map(a => ({ id: a.id, n: a.n, d: a.d })), ...Object.entries(BADGES).filter(([, b]) => b.lvl).map(([id, b]) => ({ id, n: b.t.split(' ·')[0], d: 'Reach level ' + b.lvl }))];
+      const nb = all.filter(a => badgeOk(a.id)).length;
+      body = `<div class="bwear"><b>WEARING</b><span class="bslots">${Array.from({ length: MAX_BADGES }, (_, k) => worn[k] ? `<button class="bslot" data-act="badge:${worn[k]}" title="Take off">${badgeHtml(worn[k], 'big')}</button>` : '<span class="bslot empty"></span>').join('')}</span>
+        <small>${n} / ${ACHIEVEMENTS.length} achievements · ${nb} badges unlocked. Every achievement gives a badge; wear up to ${MAX_BADGES} beside your name. Tap a badge to wear it or take it off.</small></div>
+        <div class="ach">${all.map(a => { const ok = badgeOk(a.id), on = worn.includes(a.id); return `<div class="${ok ? 'got' : ''} ${on ? 'worn' : ''}" ${ok ? `data-act="badge:${a.id}" role="button"` : ''}>${badgeHtml(a.id, 'big')}<div><b>${a.n}</b><small>${a.d}</small>${on ? '<em>WEARING</em>' : ''}</div></div>`; }).join('')}</div>`;
     } else {
       const s = P.stats;
       body = `<div class="standings">${[['Races', s.races], ['Wins', s.wins], ['Podiums', s.podiums], ['Missile hits', s.missileHits || 0], ['Best drift score', fmtNum(s.driftBest || 0)], ['Distance driven', (s.km || 0).toFixed(1) + ' km'], ['Level', level()], ['Cars owned', CARS.filter(c => owns(c.id)).length + ' / ' + CARS.length]].map(([k, v]) => `<div><b></b><span></span><span>${k}</span><span></span><b>${v}</b></div>`).join('')}</div>`;
@@ -936,8 +935,8 @@ export class Menu {
       case 'cupnext': this.closeOverlay(); app.quitRace(); this.show('cup', { id: b }); break;
       case 'abandon': P.career = null; saveNow(); re(); break;
       case 'rtab': this.recTab = b; re(); break;
-      case 'banners': this.recTab = 'ach'; this.show('records'); break;
-      case 'banner': if (!b || bannerOk(b)) { this.P.banner = b || ''; save(); if (net.status === 'lobby') net.setInfo(this.netInfo()); re(); } break;
+      case 'badges': this.recTab = 'ach'; this.show('records'); break;
+      case 'badge': if (toggleBadge(b)) { if (net.status === 'lobby') net.setInfo(this.netInfo()); re(); } else { sfx.deny(); if (badgeOk(b)) app.globalToast('🏅', `UP TO ${MAX_BADGES} BADGES`, 'Take one off to wear this one'); } break;
       case 'sset': P.settings[b] = b === 'camera' ? +c : c; app.applySettings(); if (this.overlay) this.pauseOverlay(true); else re(); break;
       case 'stog': P.settings[b] = !P.settings[b]; app.applySettings(); if (this.overlay) this.pauseOverlay(true); else re(); break;
       case 'wipe': if (confirm('Reset ALL progress (credits, levels, cars, records, achievements and used codes)?' + (cloud.user?.google ? ' Your Google account is reset too.' : '') + ' This cannot be undone.')) { resetProfile(); this.thumbCache = {}; app.globalToast('↺', 'PROGRESS RESET', 'Starting fresh'); this.show('main'); } break;

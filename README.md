@@ -51,7 +51,7 @@ Races use at most 8 bots (BOT 1 … BOT 8).
 - **Google sign-in** (Settings) keeps levels, cars, upgrades, credits, records, ghosts and used codes on every device. Settings stay on each device.
 - **Codes**: Settings → Redeem code. Each code works once per account; Reset progress frees the codes again. Owner codes add an owner/normal-player switch in Settings that keeps the same account and name.
 
-- **Name banners**: every achievement unlocks a banner, plus two more at levels 40 and 50. Pick one in Records → Achievements. It shows beside your name in online lobbies and in the menu bar.
+- **Badges**: every achievement unlocks a round badge, plus two more at levels 40 and 50. Wear up to three from Records → Achievements. They show beside your name in online lobbies and in the menu bar.
 - **Your name**: the first two changes are free, then each costs ₵2,500. Resetting progress doesn't free them again.
 
 All progress from before the public release (December 2026) was wiped once.

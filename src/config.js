@@ -183,19 +183,38 @@ export const ACHIEVEMENTS = [
   { id: 'split', n: 'Couch Rivals', d: 'Finish a split-screen race' },
 ];
 
-// name banners: every achievement unlocks one (plus two for high levels); shown beside the player's name
-export const BANNERS = {
-  first_win: { t: 'WINNER', c: '#2fa8ff' }, podium5: { t: 'PODIUM REGULAR', c: '#b8bec9' }, cup_rookie: { t: 'ROOKIE CHAMP', c: '#3fd16a' },
-  cup_pro: { t: 'PRO DRIVER', c: '#2f7bff' }, cup_elite: { t: 'ELITE', c: '#a24bff' }, cup_legend: { t: 'LIVING LEGEND', c: '#ffc21a' },
-  drift3: { t: 'SIDEWAYS', c: '#22c7e8' }, drift50k: { t: 'DRIFT KING', c: '#ff3bd4' }, air: { t: 'FREQUENT FLYER', c: '#5ab8ff' },
-  moonshot: { t: 'MOONSHOT', c: '#8f8cff' }, cup_expert: { t: 'EXPERT', c: '#ff7a3d' }, shortcut: { t: 'PATHFINDER', c: '#6dbf3a' },
-  flawless: { t: 'UNTOUCHABLE', c: '#e8e8ec' }, comeback: { t: 'COMEBACK KID', c: '#ff4b2b' }, missile5: { t: 'SHARPSHOOTER', c: '#e0283a' },
-  eliminator: { t: 'LAST ONE STANDING', c: '#ff9f1a' }, ghostbuster: { t: 'GHOSTBUSTER', c: '#5fd6a8' }, collector: { t: 'COLLECTOR', c: '#d4a017' },
-  insane_win: { t: 'CERTIFIED INSANE', c: '#ff1a6b' }, split: { t: 'COUCH RIVAL', c: '#4fc08d' },
-  lv40: { t: 'VETERAN · LV 40', c: '#b98cff', lvl: 40 }, lv50: { t: 'IMMORTAL · LV 50', c: '#ffcf1f', lvl: 50 },
+// round achievement badges: every achievement unlocks one (plus two for high levels).
+// Players wear up to MAX_BADGES of them beside their name.
+export const MAX_BADGES = 3;
+export const BADGES = {
+  first_win: { t: 'Chequered Flag', i: '🏁', c: '#2f7bff' }, podium5: { t: 'Podium Regular', i: '🥇', c: '#9aa3b2' },
+  cup_rookie: { t: 'Rookie Champion', i: '🥉', c: '#2fae5a' }, cup_pro: { t: 'Pro Champion', i: '🥈', c: '#2f6bdf' },
+  cup_elite: { t: 'Elite Champion', i: '🥇', c: '#8a3ff0' }, cup_legend: { t: 'Living Legend', i: '🏆', c: '#e8a400' },
+  drift3: { t: 'Sideways Master', i: '🌀', c: '#13a9cc' }, drift50k: { t: 'Drift King', i: '👑', c: '#e02fb8' },
+  air: { t: 'Frequent Flyer', i: '🛫', c: '#3e9ef0' }, moonshot: { t: 'Moonshot', i: '🌙', c: '#5a55d8' },
+  cup_expert: { t: 'Expert Champion', i: '🎖️', c: '#f06a2a' }, shortcut: { t: 'Pathfinder', i: '🧭', c: '#5aa62e' },
+  flawless: { t: 'Untouchable', i: '✨', c: '#7d8796' }, comeback: { t: 'Comeback Kid', i: '🔥', c: '#e8401f' },
+  missile5: { t: 'Sharpshooter', i: '🚀', c: '#c8202f' }, eliminator: { t: 'Last One Standing', i: '⚔️', c: '#e88a10' },
+  ghostbuster: { t: 'Ghostbuster', i: '👻', c: '#2fb88a' }, collector: { t: 'Collector', i: '🚗', c: '#c09010' },
+  insane_win: { t: 'Certified Insane', i: '😈', c: '#e0145a' }, split: { t: 'Couch Rival', i: '🎮', c: '#3da878' },
+  lv40: { t: 'Veteran · level 40', i: '⭐', c: '#9a6bf0', lvl: 40 }, lv50: { t: 'Immortal · level 50', i: '💎', c: '#f0b400', lvl: 50 },
 };
-const escB = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-export const bannerHtml = id => { const b = BANNERS[id]; return b ? `<span class="bnr" style="--bc:${b.c}">${escB(b.t)}</span>` : ''; };
+const badgeCache = {};
+const mixW = (hex, k) => '#' + [1, 3, 5].map(o => Math.round(parseInt(hex.substr(o, 2), 16) * (1 - k) + 255 * k).toString(16).padStart(2, '0')).join('');
+const mixD = (hex, k) => '#' + [1, 3, 5].map(o => Math.round(parseInt(hex.substr(o, 2), 16) * k).toString(16).padStart(2, '0')).join('');
+// the badge as a little round medallion image (SVG)
+export function badgeSrc(id) {
+  const b = BADGES[id]; if (!b) return '';
+  return badgeCache[id] ||= 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs><radialGradient id="g" cx="38%" cy="30%" r="75%"><stop offset="0" stop-color="${mixW(b.c, .55)}"/><stop offset=".55" stop-color="${b.c}"/><stop offset="1" stop-color="${mixD(b.c, .6)}"/></radialGradient>
+<linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f1ea"/><stop offset=".5" stop-color="#a9a49a"/><stop offset="1" stop-color="#6d6961"/></linearGradient></defs>
+<circle cx="32" cy="32" r="31" fill="url(#r)"/><circle cx="32" cy="32" r="27.5" fill="#141414"/><circle cx="32" cy="32" r="25.5" fill="url(#g)"/>
+<circle cx="32" cy="32" r="21" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.2" stroke-dasharray="1.6 2.6"/>
+<ellipse cx="26" cy="17" rx="13" ry="6" fill="#fff" fill-opacity=".22"/>
+<text x="32" y="33" text-anchor="middle" dominant-baseline="central" font-size="29" font-family="Segoe UI Emoji,Apple Color Emoji,Noto Color Emoji,sans-serif">${b.i}</text></svg>`);
+}
+export const badgeHtml = (id, cls = '') => BADGES[id] ? `<img class="bdg ${cls}" src="${badgeSrc(id)}" alt="${BADGES[id].t}" title="${BADGES[id].t}">` : '';
+export const badgesHtml = (ids, cls = '') => (Array.isArray(ids) ? ids : []).slice(0, MAX_BADGES).map(id => badgeHtml(id, cls)).join('');
 
 export const PHYS = {
   STEP: 2,              // metres between track samples

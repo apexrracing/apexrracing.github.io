@@ -19,9 +19,9 @@ export const cleanCode = s => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').
 export const safeName = n => String(n || 'Driver').replace(/[<>&"'`\\]/g, '').trim().slice(0, 16) || 'Driver';
 const safeColor = (c, d) => /^#[0-9a-f]{6}$/i.test(c || '') ? c : d;
 const safeUp = u => { const o = {}; for (const k of ['engine', 'tires', 'nitro', 'armor', 'aero']) o[k] = Math.max(0, Math.min(3, Math.round(+(u && u[k]) || 0))); return o; };
-const safeBanner = b => typeof b === 'string' && /^[a-z0-9_]{1,16}$/.test(b) ? b : '';
+const safeBadges = b => (Array.isArray(b) ? b : []).filter(x => typeof x === 'string' && /^[a-z0-9_]{1,16}$/.test(x)).slice(0, 3);
 export const safeCar = c => ({ carId: String((c && c.carId) || '').slice(0, 24), color: safeColor(c && c.color, '#d8262f'), stripe: safeColor(c && c.stripe, '#ffffff'), upgrades: safeUp(c && c.upgrades) });
-const safePlayer = p => ({ id: String(p.id), name: safeName(p.name), b: safeBanner(p.b), car: safeCar(p.car), status: p.status === 'race' ? 'race' : 'lobby', host: !!p.host, away: !!p.away });
+const safePlayer = p => ({ id: String(p.id), name: safeName(p.name), b: safeBadges(p.b), car: safeCar(p.car), status: p.status === 'race' ? 'race' : 'lobby', host: !!p.host, away: !!p.away });
 
 // A dropped WebRTC link often comes back by itself (Wi-Fi blip, a busy PC while a track
 // loads…). Trystero reconnects automatically, so only give up on a player after this long.
@@ -99,7 +99,7 @@ export class NetLobby {
     if (asHost) {
       this.hostId = this.selfId; this.offset = 0; this.bestRtt = 0;
       this.settings = settings;
-      this.players = [{ id: this.selfId, name: info.name, b: info.b || '', car: info.car, status: 'lobby', host: true }];
+      this.players = [{ id: this.selfId, name: info.name, b: info.b || [], car: info.car, status: 'lobby', host: true }];
       this.status = 'lobby';
       this.emit('update');
     } else {
@@ -241,7 +241,7 @@ export class NetLobby {
   }
 
   // ── changes from this player ──
-  setInfo(info) { this.info = info; const m = this.me(); if (m) { m.name = info.name; m.b = info.b || ''; m.car = info.car; } this.pushMe(); }
+  setInfo(info) { this.info = info; const m = this.me(); if (m) { m.name = info.name; m.b = info.b || []; m.car = info.car; } this.pushMe(); }
   setStatus(s) { const m = this.me(); if (m) m.status = s; this.pushMe(); }
   pushMe() { if (this.isHost) this.broadcastLobby(); else if (this.hostId) this.sendHello(this.hostId); this.emit('update'); }
   setSettings(s) { if (!this.isHost) return; this.settings = { ...this.settings, ...s }; this.broadcastLobby(); }

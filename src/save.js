@@ -1,6 +1,6 @@
 // Persistent profile: credits, levels, unlocks, upgrades, paint, records, ghosts, settings,
 // account codes. Stored in localStorage and (for Google accounts) mirrored to the cloud.
-import { CARS, CUPS, ACHIEVEMENTS, UPGRADES, MAX_LEVEL, levelReward, BANNERS, NAME_FREE, NAME_COST } from './config.js';
+import { CARS, CUPS, ACHIEVEMENTS, UPGRADES, MAX_LEVEL, levelReward, BADGES, MAX_BADGES, NAME_FREE, NAME_COST } from './config.js';
 
 // Bumping the key starts every device from a clean profile. v3 = the public release (Dec 2026):
 // all earlier progress was wiped once on purpose; never change this key again.
@@ -28,7 +28,7 @@ const DEFAULTS = () => ({
   name: 'YOU',           // career standings label
   nick: '',              // public name (leaderboards, online)
   nickChanges: 0,        // name changes made (the first NAME_FREE are free)
-  banner: '',            // chosen name banner (an unlocked achievement banner)
+  badges: [],            // achievement badges worn beside the name (up to MAX_BADGES)
   ...freshSlot(),
   laps: {},              // trackId -> { t, car, c }  best lap in any mode (posted to the world leaderboard)
   drift: {},             // trackId -> { s, car, c }  best single-lap Drift Attack score (posted too)
@@ -66,7 +66,9 @@ function clean(d) {
   if (d.mode !== 'owner' || !(d.codes.owner || d.codes.ownerfull)) d.mode = 'normal';
   if (d.slot && typeof d.slot !== 'object') d.slot = null;
   if (!(d.nickChanges >= 0)) d.nickChanges = 0;
-  if (typeof d.banner !== 'string' || (d.banner && !BANNERS[d.banner])) d.banner = '';
+  if (typeof d.banner === 'string' && d.banner && !d.badges?.length) d.badges = [d.banner]; // the Dec 2026 single banner
+  delete d.banner;
+  d.badges = [...new Set((Array.isArray(d.badges) ? d.badges : []).filter(id => BADGES[id]))].slice(0, MAX_BADGES);
   // level-reward cars for anyone already past their level; ownerfull keeps the whole game
   // (cars, upgrades and levels added later included)
   const full = d.codes.ownerfull, ownerSlotD = d.mode === 'owner' ? d : d.slot;
@@ -143,9 +145,17 @@ export function payLevels() {
 
 export function upgradesOf(id) { return { engine: 0, tires: 0, nitro: 0, armor: 0, aero: 0, ...(data.upgrades[id] || {}) }; }
 
-// ── name banners and name changes ──
-export const bannerOk = id => { const b = BANNERS[id]; return !!b && (isFull() || (b.lvl ? level() >= b.lvl : !!data.ach[id])); };
-export const myBanner = () => bannerOk(data.banner) ? data.banner : '';
+// ── achievement badges and name changes ──
+export const badgeOk = id => { const b = BADGES[id]; return !!b && (isFull() || (b.lvl ? level() >= b.lvl : !!data.ach[id])); };
+export const myBadges = () => (data.badges || []).filter(badgeOk).slice(0, MAX_BADGES);
+// wear or take off a badge; returns false when it can't be worn (locked, or already wearing the maximum)
+export function toggleBadge(id) {
+  const cur = myBadges();
+  if (cur.includes(id)) data.badges = cur.filter(x => x !== id);
+  else if (!badgeOk(id) || cur.length >= MAX_BADGES) return false;
+  else data.badges = [...cur, id];
+  save(); return true;
+}
 export const nickCost = () => (data.nickChanges || 0) < NAME_FREE ? 0 : NAME_COST;
 // rename: free the first NAME_FREE times, then NAME_COST credits each. Returns '' or an error.
 export function renameNick(v) {
