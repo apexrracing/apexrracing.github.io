@@ -4,3 +4,5 @@ dist/
 firebase-debug.log
 .firebase/
 *.zip
+# private: plaintext account codes, never commit
+CODES.md

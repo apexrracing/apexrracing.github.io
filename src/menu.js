@@ -580,7 +580,7 @@ export class Menu {
     const r = redeem(id);
     if (!r.ok) { saveNow(); sfx.deny(); msg.textContent = r.msg; return; }
     this.coding = false; this.closeOverlay(); sfx.levelUp(); this.thumbCache = {};
-    this.app.globalToast({ premium: '⭐', cash5000: '₵', trackhack: '🗺' }[id] || '👑', r.title, r.msg);
+    this.app.globalToast((id.startsWith('car:') ? '🚗' : { premium: '⭐', cash5000: '₵', trackhack: '🗺' }[id] || '👑'), r.title, r.msg);
     this.show(this.screen, this.params);
   }
   // owner accounts can switch between the owner progress and a normal player's progress

@@ -217,6 +217,14 @@ export function redeem(id) {
     data.codes.premium = Date.now(); saveNow();
     return { ok: true, title: 'PREMIUM UNLOCKED', msg: 'Level 10 reached · ₵10,000 added' };
   }
+  if (id.startsWith('car:')) {
+    const car = CARS.find(c => 'car:' + c.id === id); if (!car) return { ok: false, msg: 'Unknown code.' };
+    const s = data.mode === 'owner' && data.slot ? data.slot : data; // the normal player's progress
+    data.codes[id] = Date.now();
+    if (!s.owned.includes(car.id)) s.owned.push(car.id);
+    saveNow();
+    return { ok: true, title: car.n.toUpperCase() + ' UNLOCKED', msg: 'The car is in your garage' + (s === data ? '' : ' (normal player progress)') };
+  }
   if (id === 'trackhack') { data.codes.trackhack = Date.now(); saveNow(); return { ok: true, title: 'ALL TRACKS UNLOCKED', msg: 'Every track is open in Quick Race, Time Trial, Drift and Online' }; }
   if (id === 'owner' && data.codes.ownerfull) return { ok: false, msg: 'This account already has full owner access. Use the switch in Settings to change between owner and normal player.' };
   if (id === 'owner' || id === 'ownerfull') {
