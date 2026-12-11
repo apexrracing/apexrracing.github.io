@@ -1,6 +1,6 @@
 // Persistent profile: credits, levels, unlocks, upgrades, paint, records, ghosts, settings,
 // account codes. Stored in localStorage and (for Google accounts) mirrored to the cloud.
-import { CARS, CUPS, ACHIEVEMENTS, UPGRADES, MAX_LEVEL, levelReward } from './config.js';
+import { CARS, CUPS, ACHIEVEMENTS, UPGRADES, MAX_LEVEL, levelReward, BANNERS, NAME_FREE, NAME_COST } from './config.js';
 
 // Bumping the key starts every device from a clean profile. v3 = the public release (Dec 2026):
 // all earlier progress was wiped once on purpose; never change this key again.
@@ -13,8 +13,8 @@ export const SLOT_KEYS = ['credits', 'xp', 'lvlPaid', 'owned', 'upgrades', 'pain
 
 const freshSlot = () => ({
   credits: 2500, xp: 0, lvlPaid: 1,
-  owned: CARS.filter(c => c.price === 0).map(c => c.id),
-  upgrades: {},          // carId -> {engine, tires, nitro, armor}
+  owned: CARS.filter(c => c.price === 0 && !c.reward).map(c => c.id),
+  upgrades: {},          // carId -> {engine, tires, nitro, armor, aero}
   paint: {},             // carId -> {c, s}
   car: 'gt', car2: 'hatch',
   cups: {},              // cupId -> best finishing position (1..)
@@ -27,6 +27,8 @@ const DEFAULTS = () => ({
   v: 3,
   name: 'YOU',           // career standings label
   nick: '',              // public name (leaderboards, online)
+  nickChanges: 0,        // name changes made (the first NAME_FREE are free)
+  banner: '',            // chosen name banner (an unlocked achievement banner)
   ...freshSlot(),
   laps: {},              // trackId -> { t, car, c }  best lap in any mode (posted to the world leaderboard)
   drift: {},             // trackId -> { s, car, c }  best single-lap Drift Attack score (posted too)
@@ -55,7 +57,7 @@ function clean(d) {
   // drop cars that no longer exist
   const ids = new Set(CARS.map(c => c.id));
   d.owned = [...new Set((Array.isArray(d.owned) ? d.owned : []).filter(id => ids.has(id)))];
-  for (const c of CARS) if (c.price === 0 && !d.owned.includes(c.id)) d.owned.push(c.id);
+  for (const c of CARS) if (c.price === 0 && !c.reward && !d.owned.includes(c.id)) d.owned.push(c.id);
   if (!ids.has(d.car)) d.car = 'gt';
   if (!ids.has(d.car2)) d.car2 = 'hatch';
   if (!isFinite(d.credits)) d.credits = 0;
@@ -63,7 +65,25 @@ function clean(d) {
   if (!(d.lvlPaid >= 1)) d.lvlPaid = level(d.xp);
   if (d.mode !== 'owner' || !(d.codes.owner || d.codes.ownerfull)) d.mode = 'normal';
   if (d.slot && typeof d.slot !== 'object') d.slot = null;
+  if (!(d.nickChanges >= 0)) d.nickChanges = 0;
+  if (typeof d.banner !== 'string' || (d.banner && !BANNERS[d.banner])) d.banner = '';
+  // level-reward cars for anyone already past their level; ownerfull keeps the whole game
+  // (cars, upgrades and levels added later included)
+  const full = d.codes.ownerfull, ownerSlotD = d.mode === 'owner' ? d : d.slot;
+  if (full && ownerSlotD && Array.isArray(ownerSlotD.owned)) fullUp(ownerSlotD);
+  grantRewards(d);
+  if (d.slot && Array.isArray(d.slot.owned)) grantRewards(d.slot);
   return d;
+}
+function grantRewards(s) {
+  const L = level(s.xp || 0);
+  for (const c of CARS) if (c.reward && L >= c.lvl && !s.owned.includes(c.id)) s.owned.push(c.id);
+}
+function fullUp(s) {
+  s.owned = CARS.map(c => c.id);
+  s.upgrades = Object.fromEntries(CARS.map(c => [c.id, Object.fromEntries(UPGRADES.map(u => [u.id, u.cost.length]))]));
+  s.ach = { ...Object.fromEntries(ACHIEVEMENTS.map(a => [a.id, Date.now()])), ...(s.ach || {}) };
+  s.xp = Math.max(s.xp || 0, levelXp(MAX_LEVEL)); s.lvlPaid = Math.max(s.lvlPaid || 1, MAX_LEVEL);
 }
 
 function load() {
@@ -105,7 +125,7 @@ export function replaceProfile(next) {
 // full = true (signing out): only the settings stay
 export function resetProfile(full = false) {
   const d = DEFAULTS();
-  for (const k of full ? ['settings'] : ['nick', 'settings', 'cloudUid', 'syncRev', 'lbSent', 'vf', 'vt']) if (data[k] !== undefined) d[k] = data[k];
+  for (const k of full ? ['settings'] : ['nick', 'nickChanges', 'settings', 'cloudUid', 'syncRev', 'lbSent', 'vf', 'vt']) if (data[k] !== undefined) d[k] = data[k];
   replaceProfile(d); saveNow();
 }
 
@@ -117,10 +137,23 @@ export function levelXp(l) { return (l - 1) ** 2 * 250; }
 export function payLevels() {
   const out = [], L = level();
   while ((data.lvlPaid || 1) < L) { data.lvlPaid = (data.lvlPaid || 1) + 1; data.credits += levelReward(data.lvlPaid); out.push(data.lvlPaid); }
+  grantRewards(data);
   return out;
 }
 
-export function upgradesOf(id) { return { engine: 0, tires: 0, nitro: 0, armor: 0, ...(data.upgrades[id] || {}) }; }
+export function upgradesOf(id) { return { engine: 0, tires: 0, nitro: 0, armor: 0, aero: 0, ...(data.upgrades[id] || {}) }; }
+
+// ── name banners and name changes ──
+export const bannerOk = id => { const b = BANNERS[id]; return !!b && (isFull() || (b.lvl ? level() >= b.lvl : !!data.ach[id])); };
+export const myBanner = () => bannerOk(data.banner) ? data.banner : '';
+export const nickCost = () => (data.nickChanges || 0) < NAME_FREE ? 0 : NAME_COST;
+// rename: free the first NAME_FREE times, then NAME_COST credits each. Returns '' or an error.
+export function renameNick(v) {
+  const cost = nickCost();
+  if (data.credits < cost) return `A name change costs ₵${cost.toLocaleString('en-US')}`;
+  data.credits -= cost; data.nickChanges = (data.nickChanges || 0) + 1; data.nick = v; save();
+  return '';
+}
 export function paintOf(id) { const c = CARS.find(c => c.id === id); return { c: c.c, s: c.s, ...(data.paint[id] || {}) }; }
 
 export function unlock(id, onUnlock) {
@@ -148,6 +181,7 @@ export function setMode(mode) {
   const active = pickSlot(data), other = data.slot || (mode === 'owner' ? ownerSlot(active, ownerTier()) : freshSlot());
   Object.assign(data, pickSlot(other));
   data.slot = active; data.mode = mode;
+  grantRewards(data);
   if (!data.owned.includes(data.car)) data.car = 'gt';
   saveNow();
   return true;
@@ -156,11 +190,8 @@ function ownerSlot(base, tier) {
   const s = structuredClone(base);
   s.credits = (s.credits || 0) + 1000000;
   if (tier === 'ownerfull') {
-    s.owned = CARS.map(c => c.id);
-    s.upgrades = Object.fromEntries(CARS.map(c => [c.id, Object.fromEntries(UPGRADES.map(u => [u.id, 3]))]));
+    fullUp(s);
     s.cups = Object.fromEntries(CUPS.map(c => [c.id, 1]));
-    s.ach = Object.fromEntries(ACHIEVEMENTS.map(a => [a.id, Date.now()]));
-    s.xp = Math.max(s.xp || 0, levelXp(MAX_LEVEL)); s.lvlPaid = MAX_LEVEL;
     s.career = null;
   }
   return s;

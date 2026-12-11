@@ -1,11 +1,11 @@
 // All front-end screens plus the 3D showroom that sits behind them.
 import * as THREE from 'three';
-import { CARS, TRACKS, THEMES, CUPS, DIFFICULTY, UPGRADES, ACHIEVEMENTS, BOT_COLORS, POINTS, MAX_BOTS, botName, MAX_LEVEL, PAINT_LVL, levelReward } from './config.js';
+import { CARS, TRACKS, THEMES, CUPS, DIFFICULTY, UPGRADES, ACHIEVEMENTS, BOT_COLORS, POINTS, MAX_BOTS, botName, MAX_LEVEL, PAINT_LVL, levelReward, BANNERS, bannerHtml, NAME_FREE, NAME_COST } from './config.js';
 import { buildTrack } from './track.js';
 import { drawTrack, fitTrack, trackStats, legendHtml } from './mapdraw.js';
 import { buildCar, repaint, disposeCar } from './carModels.js';
 import { getEnvMap } from './world.js';
-import { profile, save, saveNow, level, levelXp, upgradesOf, paintOf, resetProfile, owns, cupOpen, trackOpen, isFull, carLevelOk, ownerTier, setMode, redeem } from './save.js';
+import { profile, save, saveNow, level, levelXp, upgradesOf, paintOf, resetProfile, owns, cupOpen, trackOpen, isFull, carLevelOk, ownerTier, setMode, redeem, bannerOk, myBanner, nickCost, renameNick } from './save.js';
 import { tryCode, calibAvailable } from './calib.js';
 import { initAudio, sfx, music } from './audio.js';
 import { keyPressed, anyPadPressed, KEY_HELP, isTouchDevice } from './input.js';
@@ -214,7 +214,7 @@ export class Menu {
   topbar(title, back = 'main') {
     const P = this.P, L = level(), x0 = levelXp(L), x1 = levelXp(L + 1);
     return `<div class="topbar">${back ? `<button class="back" data-act="back" data-back="${back}">←</button>` : ''}<h1>${title}</h1><div class="sp"></div>
-      <button class="chip lvl" data-act="levels" title="Levels and unlocks">LV ${L}<div class="xp"><i style="width:${L >= MAX_LEVEL ? 100 : clamp((P.xp - x0) / (x1 - x0) * 100, 0, 100)}%"></i></div></button>
+      ${myBanner() ? `<button class="chip bchip" data-act="banners" title="Your name banner">${bannerHtml(myBanner())}</button>` : ''}<button class="chip lvl" data-act="levels" title="Levels and unlocks">LV ${L}<div class="xp"><i style="width:${L >= MAX_LEVEL ? 100 : clamp((P.xp - x0) / (x1 - x0) * 100, 0, 100)}%"></i></div></button>
       <div class="chip cr">₵ <b>${fmtNum(P.credits)}</b></div></div>`;
   }
 
@@ -333,7 +333,7 @@ export class Menu {
   leaderboard(kind, track) {
     const P = this.P, drift = kind === 'drift', mine = drift ? P.drift[track]?.s : P.laps[track]?.t;
     const val = v => drift ? fmtNum(v) : fmtTime(v);
-    const nameRow = `<div class="row lbname"><span>Your name</span><input id="onick" class="oinput" maxlength="10" spellcheck="false" autocomplete="off" value="${this.nick()}"></div>`;
+    const nameRow = this.nickRow('lbname');
     let body;
     if (!cloud.enabled) body = `<div class="lbmsg">Global leaderboard unavailable.</div>`;
     else {
@@ -375,13 +375,28 @@ export class Menu {
     }
     return P.nick;
   }
-  netInfo() { const c = this.playerCfg(1); return { name: this.nick(), car: { carId: c.carId, color: c.color, stripe: c.stripe, upgrades: c.upgrades } }; }
+  // name field + banner + what the next rename costs
+  nickRow(cls = '') {
+    const cost = nickCost(), left = Math.max(0, NAME_FREE - (this.P.nickChanges || 0));
+    const note = cost ? `Name changes cost ₵${fmtNum(NAME_COST)}` : `${left} free name change${left === 1 ? '' : 's'} left`;
+    const b = myBanner();
+    return `<div class="row ${cls}"><span>Your name</span><input id="onick" class="oinput" maxlength="10" spellcheck="false" autocomplete="off" value="${this.nick()}"></div>
+      <div class="nicknote">${b ? bannerHtml(b) + ' ' : ''}<small>${note} · <a href="#" data-act="banners">${b ? 'change banner' : 'pick a banner'}</a></small></div>`;
+  }
+  netInfo() { const c = this.playerCfg(1); return { name: this.nick(), b: myBanner(), car: { carId: c.carId, color: c.color, stripe: c.stripe, upgrades: c.upgrades } }; }
   nickChanged() {
     const i = this.ui.querySelector('#onick'); if (!i) return;
     const v = i.value.replace(/\s+/g, ' ').trim();
     if (v !== this.P.nick) {
-      if (validName(v)) { this.P.nick = v; save(); flushLeaderboard(true); }
-      else this.app.globalToast('✎', 'NAME NOT SAVED', NAME_HELP);
+      const cost = nickCost();
+      if (!validName(v)) this.app.globalToast('✎', 'NAME NOT SAVED', NAME_HELP);
+      else if (cost && this.P.credits < cost) { sfx.deny(); this.app.globalToast('✎', 'NAME NOT SAVED', `A name change costs ₵${fmtNum(cost)}`); }
+      else if (!cost || confirm(`Change your name to "${v}" for ₵${fmtNum(cost)}?`)) {
+        const err = renameNick(v);
+        if (err) this.app.globalToast('✎', 'NAME NOT SAVED', err);
+        else { flushLeaderboard(true); this.app.globalToast('✎', 'NAME CHANGED', cost ? `₵${fmtNum(cost)} paid` : nickCost() ? `Next change costs ₵${fmtNum(NAME_COST)}` : 'One free change left'); }
+        if (this.screen) setTimeout(() => this.show(this.screen, this.params), 0);
+      }
     }
     i.value = this.P.nick;
     if (net.status === 'lobby') net.setInfo(this.netInfo());
@@ -419,7 +434,7 @@ export class Menu {
     const humans = net.players.map(p => ({ id: p.id, name: p.name, ...p.car })).sort(() => rnd() - .5);
     const pool = CARS.filter(c => !humans.some(h => h.carId === c.id)).sort(() => rnd() - .5);
     const lvl = Math.min(3, S.diff);
-    const bots = Array.from({ length: clamp(S.bots | 0, 0, Math.min(MAX_BOTS, 12 - humans.length)) }, (_, k) => ({ id: 'bot' + k, bot: true, name: botName(k), carId: (pool[k % pool.length] || CARS[k % CARS.length]).id, color: BOT_COLORS[k % BOT_COLORS.length], stripe: ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][k % 4], upgrades: { engine: lvl, tires: lvl, nitro: lvl, armor: lvl } }));
+    const bots = Array.from({ length: clamp(S.bots | 0, 0, Math.min(MAX_BOTS, 12 - humans.length)) }, (_, k) => ({ id: 'bot' + k, bot: true, name: botName(k), carId: (pool[k % pool.length] || CARS[k % CARS.length]).id, color: BOT_COLORS[k % BOT_COLORS.length], stripe: ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][k % 4], upgrades: { engine: lvl, tires: lvl, nitro: lvl, armor: lvl, aero: lvl } }));
     const raceId = newCode(), mode = ['race', 'items', 'elim'].includes(S.mode) ? S.mode : 'race';
     if (mode === 'elim' && humans.length + bots.length < 2) { sfx.deny(); this.app.globalToast('🌐', 'ELIMINATION', 'Needs at least 2 cars — add AI rivals or wait for a friend'); return; }
     net.startRace({ online: true, raceId, mode, track: S.track, laps: S.laps, bots: bots.length, diff: S.diff, weather: S.weather, wear: !!S.wear && mode !== 'elim', netCars: [...humans, ...bots], goAt: Date.now() + 9000 });
@@ -458,7 +473,7 @@ export class Menu {
     const myCar = (() => { const d = CARS.find(c => c.id === P.car), pt = paintOf(P.car); return `<div class="carcard"><img src="${this.thumb(P.car, pt.c, pt.s)}"><div style="flex:1"><small>YOUR CAR</small><b>${d.n}</b></div><button class="btn ghost sm" data-act="garage:1">CHANGE</button></div>`; })();
     // keep the lobby in step with a car picked in the garage
     if (st === 'lobby') { const info = this.netInfo(); if (JSON.stringify(info) !== JSON.stringify(net.info)) setTimeout(() => net.setInfo(info), 0); }
-    const nickRow = `<div class="row"><span>Your name</span><input id="onick" class="oinput" maxlength="10" spellcheck="false" autocomplete="off" value="${this.nick()}"></div>`;
+    const nickRow = this.nickRow();
     if (st !== 'lobby' && st !== 'connecting') {
       const err = st === 'error' ? net.error : this.oMsg || '';
       return `<div class="screen online">${this.topbar('ONLINE <span class="thin">06</span>')}
@@ -491,7 +506,7 @@ export class Menu {
       const d = CARS.find(c => c.id === pl.car?.carId) || CARS[0];
       const tags = (pl.id === net.hostId ? '<em class="otag">HOST</em>' : '') + (pl.id === net.selfId ? '<em class="otag me">YOU</em>' : '') + (pl.status === 'race' ? '<em class="otag race">RACING</em>' : '') + (pl.away ? '<em class="otag away">RECONNECTING…</em>' : '');
       const kick = host && pl.id !== net.selfId ? `<button class="okick" data-act="okick:${esc(pl.id)}" title="Remove ${esc(pl.name)} from the lobby">✕</button>` : '';
-      return `<div class="${pl.id === net.selfId ? 'me' : ''}"><u style="background:${pl.car?.color || '#888'}"></u><span>${esc(pl.name)}${tags}</span><small>${d.n}</small>${kick}</div>`;
+      return `<div class="${pl.id === net.selfId ? 'me' : ''}"><u style="background:${pl.car?.color || '#888'}"></u><span>${esc(pl.name)} ${bannerHtml(pl.b)}${tags}</span><small>${d.n}</small>${kick}</div>`;
     }).join('') + Array.from({ length: MAX_PLAYERS - net.players.length }, () => `<div class="empty"><u></u><span>Open slot</span><small></small></div>`).join('');
     const seg = (key, opts, cur) => `<div class="seg">${opts.map(([v, n]) => `<button class="${cur === v ? 'on' : ''}" ${host ? `data-act="oset:${key}:${v}"` : 'disabled'}>${n}</button>`).join('')}</div>`;
     const step = (label, key, v) => `<div class="row"><span>${label}</span>${host ? `<button class="stp" data-act="ostep:${key}:-1">−</button>` : ''}<b class="v">${v}</b>${host ? `<button class="stp" data-act="ostep:${key}:1">+</button>` : ''}</div>`;
@@ -581,15 +596,17 @@ export class Menu {
   // levels: what every level unlocks and how far away it is
   scr_levels(p) {
     const P = this.P, L = level(), full = isFull();
-    const RANKS = [[1, 'ROOKIE'], [5, 'AMATEUR'], [10, 'PRO'], [15, 'ELITE'], [20, 'MASTER'], [25, 'LEGEND']];
+    const RANKS = [[1, 'ROOKIE'], [5, 'AMATEUR'], [10, 'PRO'], [15, 'ELITE'], [20, 'MASTER'], [25, 'LEGEND'], [30, 'ICON'], [35, 'TITAN'], [40, 'VETERAN'], [45, 'MYTH'], [50, 'IMMORTAL']];
     const rankOf = l => RANKS.filter(r => l >= r[0]).pop()[1];
     const toNext = L >= MAX_LEVEL ? 0 : levelXp(L + 1) - P.xp;
     const x0 = levelXp(L), x1 = levelXp(Math.min(MAX_LEVEL, L + 1)), pct = L >= MAX_LEVEL ? 100 : clamp((P.xp - x0) / (x1 - x0) * 100, 0, 100);
     // what each level gives
     const rewards = l => {
       const r = [];
-      for (const c of CARS) if ((c.lvl || 1) === l && l > 1) r.push({ k: 'car', c, t: c.n, s: 'NEW CAR' });
+      for (const c of CARS) if ((c.lvl || 1) === l && l > 1) r.push({ k: 'car', c, t: c.n, s: c.reward ? 'FREE CAR' : 'NEW CAR' });
       for (let k = 0; k < 3; k++) if (UPGRADES[0].lvl[k] === l && l > 1) r.push({ k: 'upg', t: 'UPGRADE ' + ['I', 'II', 'III'][k], s: 'ALL PARTS' });
+      for (const u of UPGRADES) if (u.lvl[0] !== UPGRADES[0].lvl[0]) for (let k = 0; k < 3; k++) if (u.lvl[k] === l) r.push({ k: 'upg', t: u.n.toUpperCase() + ' ' + ['I', 'II', 'III'][k], s: 'NEW PART' });
+      for (const [id, b] of Object.entries(BANNERS)) if (b.lvl === l) r.push({ k: 'banner', id, t: 'NAME BANNER', s: b.t.split(' ·')[0] });
       if (l === PAINT_LVL) r.push({ k: 'paint', t: 'PAINT MIXER', s: 'ANY COLOUR' });
       return r;
     };
@@ -597,7 +614,7 @@ export class Menu {
     const tiles = [];
     for (let l = 2; l <= MAX_LEVEL; l++) {
       const got = l <= L, cur = l === L + 1, rw = rewards(l), main = rw[0], big = !!main;
-      const art = !main ? `<div class="rt-coin">₵</div>` : main.k === 'car' ? carImg(main.c) : `<div class="rt-ico">${main.k === 'upg' ? '🔧' : '🎨'}</div>`;
+      const art = !main ? `<div class="rt-coin">₵</div>` : main.k === 'car' ? carImg(main.c) : main.k === 'banner' ? `<div class="rt-ico">${bannerHtml(main.id)}</div>` : `<div class="rt-ico">${main.k === 'upg' ? '🔧' : '🎨'}</div>`;
       const need = Math.max(0, levelXp(l) - P.xp);
       tiles.push(`<div class="rt ${got ? 'got' : cur ? 'cur' : 'lock'} ${big ? 'big' : ''} ${l % 5 === 0 ? 'mile' : ''}">
         <div class="rt-n">${l}</div>
@@ -699,7 +716,7 @@ export class Menu {
       return `<div class="g-car ${c.id === view ? 'on' : ''} ${o ? '' : 'locked'}" data-act="gview:${c.id}"><img src="${this.thumb(c.id, pp.c, pp.s)}"><div><b>${c.n}</b><small>${o ? (c.id === cur ? '✔ SELECTED' : 'OWNED') : lv ? '₵ ' + fmtNum(c.price) : '🔒 LEVEL ' + c.lvl}</small></div></div>`;
     }).join('');
     const statRow = (n, base, withUp, max) => `<div class="stat"><span>${n}</span><div class="bar"><i class="up" style="width:${clamp(withUp / max * 100, 4, 100)}%"></i><i style="width:${clamp(base / max * 100, 4, 100)}%"></i></div></div>`;
-    const stats = statRow('Top speed', d.vt, d.vt * (1 + .03 * up.engine), 82) + statRow('Accel', d.pw, d.pw * (1 + .055 * up.engine), 18.5) + statRow('Grip', d.gr, d.gr * (1 + .045 * up.tires), 1.75) + statRow('Aero', d.ds, d.ds, .0065) + statRow('Drift', d.dr, d.dr, 1.4) + statRow('Toughness', d.mass, d.mass * (1 + .12 * up.armor), 2);
+    const stats = statRow('Top speed', d.vt, d.vt * (1 + .03 * up.engine), 87) + statRow('Accel', d.pw, d.pw * (1 + .055 * up.engine), 21) + statRow('Grip', d.gr, d.gr * (1 + .045 * up.tires + .012 * up.aero), 1.9) + statRow('Aero', d.ds, d.ds * (1 + .16 * up.aero), .0115) + statRow('Drift', d.dr, d.dr, 1.4) + statRow('Toughness', d.mass, d.mass * (1 + .12 * up.armor), 2);
     const upg = owned ? UPGRADES.map(u => {
       const l = up[u.id], cost = u.cost[l], need = l < 3 ? u.lvl[l] : 0, lvOk = isFull() || level() >= need;
       return `<div class="upg"><div><b>${u.n}</b> <div class="pips">${[0, 1, 2].map(k => `<i class="${k < l ? 'on' : ''}"></i>`).join('')}</div><small>${u.d}</small></div>${l >= 3 ? '<b style="color:var(--g)">MAX</b>' : lvOk ? `<button class="btn sm" data-act="upg:${view}:${u.id}" ${P.credits < cost ? 'disabled' : ''}>₵${fmtNum(cost)}</button>` : `<button class="btn sm ghost" data-act="levels" title="Reach level ${need} to buy this step">🔒 LV ${need}</button>`}</div>`;
@@ -760,7 +777,11 @@ export class Menu {
       body = `<div class="standings rec"><div class="hd"><b></b><u style="border:0"></u><span>TRACK</span><span>BEST LAP</span><b>BEST DRIFT LAP</b></div>${TRACKS.map(t => `<div><b></b><u style="background:${THEMES[t.theme].sky[1]}"></u><span>${t.n}</span><span>${fmtTime(P.laps[t.id]?.t)}</span><b>${P.drift[t.id] ? fmtNum(P.drift[t.id].s) : '—'}</b></div>`).join('')}</div>`;
     } else if (tab === 'ach') {
       const n = ACHIEVEMENTS.filter(a => P.ach[a.id]).length;
-      body = `<div class="desc">${n} / ${ACHIEVEMENTS.length} unlocked</div><div class="ach">${ACHIEVEMENTS.map(a => `<div class="${P.ach[a.id] ? 'got' : ''}"><span class="ic">${ACH_ICON[a.id] || '🏆'}</span><div><b>${a.n}</b><small>${a.d}</small></div></div>`).join('')}</div>`;
+      const sel = myBanner(), lvB = Object.entries(BANNERS).filter(([, b]) => b.lvl);
+      const pick = id => bannerOk(id) ? `<button class="bpick ${sel === id ? 'on' : ''}" data-act="banner:${id}" title="Show this banner beside your name">${bannerHtml(id)}${sel === id ? ' ✓' : ''}</button>` : `<span class="bpick off">${bannerHtml(id)}</span>`;
+      body = `<div class="desc">${n} / ${ACHIEVEMENTS.length} unlocked · every achievement unlocks a banner to show beside your name online. Tap an unlocked banner to wear it.</div>
+        <div class="bwear">Wearing: ${sel ? bannerHtml(sel) + ` <button class="btn ghost sm" data-act="banner:">REMOVE</button>` : '<small>no banner</small>'} · ${lvB.map(([id]) => pick(id)).join(' ')}</div>
+        <div class="ach">${ACHIEVEMENTS.map(a => `<div class="${P.ach[a.id] ? 'got' : ''}"><span class="ic">${ACH_ICON[a.id] || '🏆'}</span><div><b>${a.n}</b><small>${a.d}</small>${pick(a.id)}</div></div>`).join('')}</div>`;
     } else {
       const s = P.stats;
       body = `<div class="standings">${[['Races', s.races], ['Wins', s.wins], ['Podiums', s.podiums], ['Missile hits', s.missileHits || 0], ['Best drift score', fmtNum(s.driftBest || 0)], ['Distance driven', (s.km || 0).toFixed(1) + ' km'], ['Level', level()], ['Cars owned', CARS.filter(c => owns(c.id)).length + ' / ' + CARS.length]].map(([k, v]) => `<div><b></b><span></span><span>${k}</span><span></span><b>${v}</b></div>`).join('')}</div>`;
@@ -864,6 +885,7 @@ export class Menu {
   }
   onClick(e) {
     const el = e.target.closest('[data-act]'); if (!el) return;
+    if (el.tagName === 'A') e.preventDefault();
     const [a, b, c] = el.dataset.act.split(':');
     const P = this.P, q = P.quick, app = this.app;
     const re = () => this.show(this.screen, this.params);
@@ -914,6 +936,8 @@ export class Menu {
       case 'cupnext': this.closeOverlay(); app.quitRace(); this.show('cup', { id: b }); break;
       case 'abandon': P.career = null; saveNow(); re(); break;
       case 'rtab': this.recTab = b; re(); break;
+      case 'banners': this.recTab = 'ach'; this.show('records'); break;
+      case 'banner': if (!b || bannerOk(b)) { this.P.banner = b || ''; save(); if (net.status === 'lobby') net.setInfo(this.netInfo()); re(); } break;
       case 'sset': P.settings[b] = b === 'camera' ? +c : c; app.applySettings(); if (this.overlay) this.pauseOverlay(true); else re(); break;
       case 'stog': P.settings[b] = !P.settings[b]; app.applySettings(); if (this.overlay) this.pauseOverlay(true); else re(); break;
       case 'wipe': if (confirm('Reset ALL progress (credits, levels, cars, records, achievements and used codes)?' + (cloud.user?.google ? ' Your Google account is reset too.' : '') + ' This cannot be undone.')) { resetProfile(); this.thumbCache = {}; app.globalToast('↺', 'PROGRESS RESET', 'Starting fresh'); this.show('main'); } break;

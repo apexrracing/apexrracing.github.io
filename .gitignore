@@ -3,3 +3,4 @@ dist/
 .claude/settings.local.json
 firebase-debug.log
 .firebase/
+*.zip

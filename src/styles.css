@@ -753,3 +753,13 @@ body:has(#touch.on) .h-bigmap { top: calc(96px + env(safe-area-inset-top)); bott
 @media (orientation: landscape) and (max-height: 500px) { body:has(#touch.on) .h-bigmap { top: 8px; bottom: 8px; left: calc(210px + env(safe-area-inset-left)); right: calc(220px + env(safe-area-inset-right)); } }
 .h-bmtop { flex-wrap: wrap; row-gap: 2px; }
 body:has(#touch.on) #hudRoot .h-lights { top: calc(108px + env(safe-area-inset-top)); }
+
+/* name banners */
+.bnr { display: inline-block; padding: 2px 7px 1px; border-radius: 3px; font: 800 11px/1.25 var(--disp); letter-spacing: .06em; color: #fff; background: var(--bc); vertical-align: middle; text-transform: uppercase; white-space: nowrap; box-shadow: inset 0 -2px 0 rgba(0,0,0,.18); }
+.bpick { display: inline-block; margin-top: 4px; border: 0; background: none; padding: 0; cursor: pointer; font: 700 12px var(--disp); color: var(--acc); }
+.bpick.off .bnr { filter: grayscale(1); opacity: .35; } .bpick.on .bnr { outline: 2px solid var(--acc); outline-offset: 1px; }
+.bpick:not(.off):hover .bnr { filter: brightness(1.12); }
+.bwear { margin: 4px 0 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.nicknote { margin: -2px 0 8px; display: flex; gap: 6px; align-items: center; } .nicknote small { opacity: .75; font-size: 12px; } .nicknote a { color: var(--acc); }
+.chip.bchip { padding: 4px 6px; background: transparent; border: 0; cursor: pointer; }
+.ach .bpick { display: block; width: max-content; }

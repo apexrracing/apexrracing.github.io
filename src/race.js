@@ -117,7 +117,7 @@ export class Race {
         const ro = cfg.roster && cfg.roster[bot];
         const d = ro ? CARS.find(x => x.id === ro.carId) : CARS[botPool[bot % botPool.length]];
         const lvl = Math.min(3, (cfg.diff ?? 1));
-        const up = { engine: lvl, tires: lvl, nitro: lvl, armor: lvl };
+        const up = { engine: lvl, tires: lvl, nitro: lvl, armor: lvl, aero: lvl };
         car = new Car(d, { name: ro ? ro.name : botName(bot), color: ro ? ro.color : BOT_COLORS[bot % BOT_COLORS.length], stripe: ro ? ro.stripe : ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][bot % 4], upgrades: up, ai: true, number: 2 + bot + 10 });
         car.ai = new AIDriver(car, this.track, this.diff, .975 + rnd() * .05 + (bot === 0 ? .01 : 0));
         bot++;
@@ -138,7 +138,7 @@ export class Race {
     this.views = this.humans.map((car, i) => {
       const cam = new ChaseCam(); cam.mode = settings.camera || 0; cam.extraFov = this.split ? 12 : 0;
       const hud = new HUD(this.app.hudRoot, this, car, { split: this.split, units: settings.units, wear: this.wear, items: !!this.items, mode: this.mode });
-      const sh = car.def.shape, eng = new EngineSound(this.split ? (i === 0 ? -.35 : .35) : 0, car.def.id === 'volt' ? 'electric' : sh === 'monster' || car.def.id === 'muscle' ? 'big' : ['hatch', 'bug', 'retro', 'rally'].includes(car.def.id) ? 'four' : ['formula', 'hyper'].includes(car.def.id) ? 'scream' : 'v8');
+      const sh = car.def.shape, eng = new EngineSound(this.split ? (i === 0 ? -.35 : .35) : 0, car.def.id === 'volt' ? 'electric' : sh === 'monster' || ['muscle', 'baja'].includes(car.def.id) ? 'big' : ['hatch', 'bug', 'retro', 'rally', 'kaze'].includes(car.def.id) ? 'four' : ['formula', 'hyper', 'proto', 'apex'].includes(car.def.id) ? 'scream' : 'v8');
       return { car, cam, hud, eng, intro: 0, lookBack: false };
     });
     // headlights for night races

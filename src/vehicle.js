@@ -12,12 +12,12 @@ export class Car {
   constructor(def, o) {
     this.def = def; this.name = o.name; this.isAI = !!o.ai; this.player = o.player ?? -1;
     this.color = o.color; this.stripe = o.stripe;
-    const up = o.upgrades || { engine: 0, tires: 0, nitro: 0, armor: 0 };
+    const up = { engine: 0, tires: 0, nitro: 0, armor: 0, aero: 0, ...(o.upgrades || {}) };
     this.up = up;
     this.pw = def.pw * (1 + .055 * up.engine);
     this.vmax = def.vt * (1 + .03 * up.engine);
-    this.grip = def.gr * (1 + .045 * up.tires);
-    this.ds = def.ds;
+    this.grip = def.gr * (1 + .045 * up.tires + .012 * up.aero);
+    this.ds = def.ds * (1 + .16 * up.aero);
     this.mass = def.mass * (1 + .08 * up.armor);
     this.armor = 1 + .18 * up.armor + (def.shape === 'monster' ? .35 : 0);
     this.nitroPower = 1 + .14 * up.nitro;
@@ -83,7 +83,8 @@ export class Car {
     const gravel = T.grip < .9 && !T.def.theme.includes('arctic');
     const sf = this.offroad ? 0 : T.surf(this.li, this.lat), dirtProof = this.def.rally || this.def.shape === 'monster';
     this.rough = !!(sf & 1); this.driftZone = !!(sf & 2);
-    const surf = this.offroad ? (dirtProof ? .9 : .72) : this.rough ? (dirtProof ? 1.02 : .8) : 1;
+    // the run-off beside the road drives like the road itself (only gravel routes are rough)
+    const surf = this.rough ? (dirtProof ? 1.02 : .8) : 1;
     const terrainBonus = (this.def.rally && T.grip < 1) ? 1.22 : (this.def.shape === 'monster' && gravel ? 1.12 : 1);
     const tireF = env.wear ? .55 + .45 * Math.pow(this.tire / 100, .8) : 1;
     const gripM = this.grip * T.grip * env.gripMul * tireF * surf * terrainBonus * (env.assist && !this.isAI ? 1.08 : 1);
@@ -95,7 +96,7 @@ export class Car {
     const boosting = this.nitroOn || this.boostT > 0;
     const hpF = .72 + .28 * this.hp / PHYS.MAX_HP, fuelF = env.wear && this.fuel <= 0 ? 0 : 1, slowF = this.slowT > 0 ? .45 : 1;
     const draftF = this.drafting ? 1.07 : 1;
-    let vtop = this.vmax * hpF * (boosting ? 1.2 * (this.nitroOn ? this.nitroPower * .95 : 1) : 1) * draftF * (this.slowT > 0 ? .7 : 1) * (this.offroad ? .78 : 1) * (this.rough && !dirtProof ? .93 : 1);
+    let vtop = this.vmax * hpF * (boosting ? 1.2 * (this.nitroOn ? this.nitroPower * .95 : 1) : 1) * draftF * (this.slowT > 0 ? .7 : 1) * (this.rough && !dirtProof ? .93 : 1);
     if (inPitLane) vtop = Math.min(vtop, PHYS.PIT_SPEED);
     // pit boxes: slow right down while the crew works on the car
     this.inBox = inPitLane && this.li >= T.pit.box0 && this.li <= T.pit.box1 && this.lat > T.pitDivider;
@@ -106,7 +107,7 @@ export class Car {
     if (this.drafting && throttle > 0 && vf < vtop) af += 1.6;
     if (brake > 0) af -= vf > 1 ? 27 * brake : (vf > -13 ? this.pw * .55 * brake : 0);
     const s = Math.sign(vf);
-    af -= s * (.35 + .00018 * vf * vf + (this.offroad ? 1.6 + .006 * vf * vf : 0));
+    af -= s * (.35 + .00018 * vf * vf);
     if (vf > vtop + 1) af -= (vf - vtop) * (this.inBox ? 9 : inPitLane ? 6 : 1.4); // speed limiter / over-speed decay
     if (c.drift && !this.drifting && canDrive) af -= 5 * Math.min(1, sp / 10);
     // slope

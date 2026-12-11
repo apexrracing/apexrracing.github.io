@@ -18,15 +18,21 @@ export const CARS = [
   { id: 'formula', n: 'Formula Z', d: 'Open-wheel missile. Huge aero grip at speed, twitchy when slow.', c: '#d8262f', s: '#ffffff', pw: 15.2, vt: 74, gr: 1.38, ds: .006, mass: .8, dr: .75, len: 4.4, wd: 1.9, wing: 1, open: 1, price: 15000, lvl: 10 },
   { id: 'volt', n: 'Volt Roadster', d: 'Electric wedge with instant torque and active aero.', c: '#d52d3b', s: '#f2f2f2', pw: 16.8, vt: 76, gr: 1.5, ds: .0062, mass: 1.05, dr: .9, len: 4.4, wd: 2.02, h: 1.03, wing: 0, shape: 'volt', price: 22000, lvl: 13 },
   { id: 'hyper', n: 'Hypercar', d: 'Low, wide, brutal. The fastest thing on four wheels.', c: '#f08c2b', s: '#111111', pw: 16.0, vt: 78, gr: 1.46, ds: .005, mass: 1.1, dr: .85, len: 4.6, wd: 2.1, wing: 1, h: .82, price: 30000, lvl: 16 },
+  { id: 'kaze', n: 'Kaze Drift', d: 'Turbo coupe set up to slide. Holds a drift forever and fires big boosts.', c: '#f4f4f6', s: '#e0283a', pw: 15.8, vt: 75, gr: 1.44, ds: .0042, mass: 1.0, dr: 1.45, len: 4.4, wd: 1.96, wing: 1, h: .95, price: 38000, lvl: 18 },
+  { id: 'baja', n: 'Baja Raider', d: 'Long-travel desert racer. Fast on any surface and built to fly.', c: '#e8792b', s: '#1d1d1f', pw: 16.6, vt: 76, gr: 1.62, ds: .0038, mass: 1.25, dr: 1.15, len: 4.6, wd: 2.1, wing: 0, h: 1.2, rally: 1, price: 46000, lvl: 22 },
+  { id: 'proto', n: 'LMP Prototype', d: 'Endurance prototype. Enormous downforce, glued to the road at speed.', c: '#1b2a4a', s: '#35e0c8', pw: 16.8, vt: 80, gr: 1.5, ds: .0072, mass: .95, dr: .8, len: 4.8, wd: 2.06, wing: 1, h: .85, price: 55000, lvl: 26 },
+  // reward car: free for every driver who reaches its level
+  { id: 'apex', n: 'Apex One', d: 'The level 30 reward. The quickest car in the game, given only to the best.', c: '#141418', s: '#ff6a1a', pw: 17.8, vt: 82, gr: 1.56, ds: .0068, mass: 1.05, dr: .92, len: 4.7, wd: 2.12, wing: 1, h: .8, price: 0, lvl: 30, reward: 1 },
 ];
 
-// Upgrades: 3 levels each, applied multiplicatively in vehicle.js
+// Upgrades: 3 levels each, applied multiplicatively in vehicle.js (aero: Dec 2026)
 // lvl: driver level needed for each upgrade step
 export const UPGRADES = [
   { id: 'engine', n: 'Engine', d: '+accel & top speed', cost: [1500, 3500, 7000], lvl: [1, 3, 7] },
   { id: 'tires', n: 'Tyres', d: '+grip & less wear', cost: [1200, 3000, 6000], lvl: [1, 3, 7] },
   { id: 'nitro', n: 'Nitro', d: '+nitro power & capacity', cost: [1000, 2500, 5000], lvl: [1, 3, 7] },
   { id: 'armor', n: 'Armour', d: '+durability & ramming', cost: [800, 2000, 4500], lvl: [1, 3, 7] },
+  { id: 'aero', n: 'Aero kit', d: '+high-speed grip & drift boost', cost: [2500, 5500, 10000], lvl: [8, 16, 24] },
 ];
 
 // Track themes drive scenery, palette, weather and surface grip.
@@ -135,8 +141,10 @@ export const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
 
 // Driver levels: XP needed for level L is (L − 1)² × 250. Every level reached pays credits;
 // cars and the higher upgrade steps need a minimum level; the custom paint mixer opens at PAINT_LVL.
-export const MAX_LEVEL = 30;
+export const MAX_LEVEL = 50;
 export const PAINT_LVL = 3;
+// public name: the first NAME_FREE changes are free, then each one costs NAME_COST
+export const NAME_FREE = 2, NAME_COST = 2500;
 export const levelReward = L => 750 + L * 250;
 
 export const ITEMS = {
@@ -174,6 +182,20 @@ export const ACHIEVEMENTS = [
   { id: 'insane_win', n: 'Certified Insane', d: 'Win a race on Insane difficulty' },
   { id: 'split', n: 'Couch Rivals', d: 'Finish a split-screen race' },
 ];
+
+// name banners: every achievement unlocks one (plus two for high levels); shown beside the player's name
+export const BANNERS = {
+  first_win: { t: 'WINNER', c: '#2fa8ff' }, podium5: { t: 'PODIUM REGULAR', c: '#b8bec9' }, cup_rookie: { t: 'ROOKIE CHAMP', c: '#3fd16a' },
+  cup_pro: { t: 'PRO DRIVER', c: '#2f7bff' }, cup_elite: { t: 'ELITE', c: '#a24bff' }, cup_legend: { t: 'LIVING LEGEND', c: '#ffc21a' },
+  drift3: { t: 'SIDEWAYS', c: '#22c7e8' }, drift50k: { t: 'DRIFT KING', c: '#ff3bd4' }, air: { t: 'FREQUENT FLYER', c: '#5ab8ff' },
+  moonshot: { t: 'MOONSHOT', c: '#8f8cff' }, cup_expert: { t: 'EXPERT', c: '#ff7a3d' }, shortcut: { t: 'PATHFINDER', c: '#6dbf3a' },
+  flawless: { t: 'UNTOUCHABLE', c: '#e8e8ec' }, comeback: { t: 'COMEBACK KID', c: '#ff4b2b' }, missile5: { t: 'SHARPSHOOTER', c: '#e0283a' },
+  eliminator: { t: 'LAST ONE STANDING', c: '#ff9f1a' }, ghostbuster: { t: 'GHOSTBUSTER', c: '#5fd6a8' }, collector: { t: 'COLLECTOR', c: '#d4a017' },
+  insane_win: { t: 'CERTIFIED INSANE', c: '#ff1a6b' }, split: { t: 'COUCH RIVAL', c: '#4fc08d' },
+  lv40: { t: 'VETERAN · LV 40', c: '#b98cff', lvl: 40 }, lv50: { t: 'IMMORTAL · LV 50', c: '#ffcf1f', lvl: 50 },
+};
+const escB = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+export const bannerHtml = id => { const b = BANNERS[id]; return b ? `<span class="bnr" style="--bc:${b.c}">${escB(b.t)}</span>` : ''; };
 
 export const PHYS = {
   STEP: 2,              // metres between track samples

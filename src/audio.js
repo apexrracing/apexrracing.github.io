@@ -1,5 +1,5 @@
-// Fully synthesised audio: engines with a virtual gearbox, tyre squeal, wind,
-// sound effects, and a procedural synthwave soundtrack.
+// Synthesised audio (engines with a virtual gearbox, tyre squeal, wind, sound effects)
+// plus the recorded soundtrack in public/music.
 import { clamp } from './utils.js';
 
 let AC = null, master, busMusic, busSfx, busEngine, noiseBuf, comp;
@@ -215,88 +215,33 @@ export const sfx = {
   near() { noiseHit(.25, 1800, 1.5, .12, 0, 'bandpass', 600); },
 };
 
-// ── procedural synthwave music ──
-const SCALES = {
-  minor: [0, 2, 3, 5, 7, 8, 10],
-  dorian: [0, 2, 3, 5, 7, 9, 10],
-  major: [0, 2, 4, 5, 7, 9, 11],
-  phrygian: [0, 1, 3, 5, 7, 8, 10],
-};
-const PROGS = [[0, 5, 3, 4], [0, 3, 5, 4], [0, 6, 5, 4], [0, 4, 5, 3], [5, 3, 0, 4]];
-
+// soundtrack: Noah's tracks (public/music), looped and faded through the music bus
+const TRACKS_URL = { menu: 'music/menu.mp3', race: 'music/race.mp3' };
 class Music {
-  constructor() { this.on = false; this.timer = 0; this.intensity = 0; }
+  constructor() { this.on = false; this.cur = null; this.els = {}; }
+  el(kind) {
+    if (this.els[kind]) return this.els[kind];
+    const a = new Audio(TRACKS_URL[kind]); a.loop = true; a.preload = 'auto'; a.crossOrigin = 'anonymous';
+    const src = AC.createMediaElementSource(a), g = AC.createGain(); g.gain.value = 0; src.connect(g).connect(busMusic);
+    return (this.els[kind] = { a, g });
+  }
   play(style = {}) {
     if (!AC) return;
+    const kind = style.menu ? 'menu' : 'race';
+    if (this.on && this.cur === kind) return;
     this.stop();
-    this.on = true;
-    this.bpm = style.bpm || 118; this.root = style.root ?? 45; // A2
-    this.scale = SCALES[style.scale || 'minor']; this.prog = PROGS[style.prog ?? 0];
-    this.menu = !!style.menu; this.seed = style.seed ?? 1;
-    this.step = 0; this.next = AC.currentTime + .1; this.intensity = style.menu ? 0 : 1;
-    this.out = AC.createGain(); this.out.gain.value = 0; this.out.gain.setTargetAtTime(1, AC.currentTime, .5); this.out.connect(busMusic);
-    this.delay = AC.createDelay(1); this.delay.delayTime.value = 60 / this.bpm * .75;
-    const fb = AC.createGain(); fb.gain.value = .32; const dlp = AC.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 2400;
-    this.delay.connect(dlp).connect(fb).connect(this.delay); this.delay.connect(this.out);
-    this.timer = setInterval(() => this.schedule(), 25);
-    // arp pattern generated from seed
-    let s = this.seed * 9301 + 49297;
-    const r = () => (s = (s * 9301 + 49297) % 233280) / 233280;
-    this.arp = Array.from({ length: 16 }, () => Math.floor(r() * 5));
-    this.lead = Array.from({ length: 32 }, () => (r() < .45 ? Math.floor(r() * 7) : -1));
+    const e = this.el(kind); this.on = true; this.cur = kind;
+    if (kind === 'race') e.a.currentTime = 0;
+    const t = AC.currentTime; e.g.gain.cancelScheduledValues(t); e.g.gain.setValueAtTime(e.g.gain.value, t); e.g.gain.setTargetAtTime(.55, t, .4);
+    clearTimeout(e.pauseT); e.a.play().catch(() => { });
   }
-  setIntensity(v) { this.intensity = v; }
+  setIntensity() { }
   stop() {
     if (!this.on) return;
-    this.on = false; clearInterval(this.timer);
-    const o = this.out; if (o) { o.gain.setTargetAtTime(0, AC.currentTime, .3); setTimeout(() => o.disconnect(), 1500); }
-  }
-  note(deg, oct = 0) {
-    const sc = this.scale, n = sc.length, o = Math.floor(deg / n), d = ((deg % n) + n) % n;
-    return 440 * Math.pow(2, (this.root + sc[d] + 12 * (o + oct) - 69) / 12);
-  }
-  schedule() {
-    while (this.next < AC.currentTime + .12) { this.play16(this.step, this.next); this.step++; this.next += 60 / this.bpm / 4; }
-  }
-  voice(type, f, t, dur, g, cut = 2000, dest = this.out, detune = 0) {
-    const o = AC.createOscillator(), gg = AC.createGain(), lp = AC.createBiquadFilter();
-    o.type = type; o.frequency.value = f; o.detune.value = detune; lp.type = 'lowpass'; lp.frequency.value = cut;
-    gg.gain.setValueAtTime(.0001, t); gg.gain.exponentialRampToValueAtTime(g, t + .01); gg.gain.exponentialRampToValueAtTime(.0001, t + dur);
-    o.connect(lp).connect(gg).connect(dest); o.start(t); o.stop(t + dur + .02);
-  }
-  drum(kind, t, g) {
-    if (kind === 'k') {
-      const o = AC.createOscillator(), gg = AC.createGain(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(40, t + .15);
-      gg.gain.setValueAtTime(g, t); gg.gain.exponentialRampToValueAtTime(.0001, t + .3); o.connect(gg).connect(this.out); o.start(t); o.stop(t + .32);
-    } else {
-      const s = noiseSrc(false), f = AC.createBiquadFilter(), gg = AC.createGain();
-      f.type = kind === 's' ? 'bandpass' : 'highpass'; f.frequency.value = kind === 's' ? 1800 : 7000; f.Q.value = kind === 's' ? .8 : 1;
-      const d = kind === 's' ? .18 : kind === 'o' ? .2 : .04;
-      gg.gain.setValueAtTime(g, t); gg.gain.exponentialRampToValueAtTime(.0001, t + d); s.connect(f).connect(gg).connect(this.out); s.start(t); s.stop(t + d + .02);
-    }
-  }
-  play16(step, t) {
-    const bar = Math.floor(step / 16), s = step % 16, chord = this.prog[bar % 4], I = this.intensity, beat = 60 / this.bpm;
-    // pads: once per bar
-    if (s === 0) for (const k of [0, 2, 4]) this.voice('sawtooth', this.note(chord + k, 0), t, beat * 4, .035, 900 + I * 600, this.out, (k - 2) * 7);
-    // bass
-    if (!this.menu || bar % 2) {
-      const pat = [1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1];
-      if (pat[s]) this.voice('sawtooth', this.note(chord, -1), t, beat * .22, .16, 420 + I * 300);
-    }
-    // arp
-    if (s % 2 === 0 || I > 1.2) { const a = this.arp[s]; this.voice('square', this.note(chord + [0, 2, 4, 7, 9][a], 1), t, beat * .2, .035 + I * .01, 2600, this.delay); }
-    // lead melody every other 2 bars
-    if (!this.menu && Math.floor(bar / 2) % 2 === 1 && s % 2 === 0) {
-      const l = this.lead[(bar % 2) * 16 + s];
-      if (l >= 0) this.voice('triangle', this.note(chord + l, 2), t, beat * .45, .06, 4000, this.delay);
-    }
-    // drums
-    if (this.menu) { if (s % 8 === 0 && bar % 2) this.drum('k', t, .5); if (s % 4 === 2) this.drum('h', t, .05); return; }
-    if (s % 4 === 0) this.drum('k', t, .8);
-    if (s === 4 || s === 12) this.drum('s', t, .35);
-    if (s % 2 === 1 || I > 1.2) this.drum('h', t, .06 + (I > 1.2 ? .03 : 0));
-    if (I > 1.2 && s === 14) this.drum('o', t, .08);
+    this.on = false;
+    const e = this.els[this.cur]; this.cur = null; if (!e) return;
+    e.g.gain.setTargetAtTime(0, AC.currentTime, .3);
+    clearTimeout(e.pauseT); e.pauseT = setTimeout(() => e.a.pause(), 1500);
   }
 }
 export const music = new Music();
