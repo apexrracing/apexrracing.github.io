@@ -770,3 +770,21 @@ img.bdg.big { width: 44px; height: 44px; flex: none; }
 .bdgs { font-style: normal; white-space: nowrap; }
 .nicknote { margin: -2px 0 8px; display: flex; gap: 4px; align-items: center; } .nicknote small { opacity: .75; font-size: 12px; margin-left: 4px; } .nicknote a { color: var(--acc); }
 .chip.bchip { padding: 2px 6px; background: transparent; border: 0; cursor: pointer; } .chip.bchip img.bdg { width: 26px; height: 26px; }
+
+/* missions */
+.lvtabs { max-width: 420px; margin-top: 12px; flex: none; }
+.mdot { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-right: 6px; border-radius: 9px; background: var(--acc); color: #fff; font: 800 11px/1 var(--disp); font-style: normal; vertical-align: middle; }
+.lvtabs .mdot { margin: 0 0 0 4px; }
+.mpanel { margin-top: 12px; flex: 1; overflow: auto; min-height: 0; }
+.mlock { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 10px; text-align: center; font-size: 30px; }
+.mlock b { font: 800 20px var(--disp); letter-spacing: .06em; } .mlock small { font-size: 13px; max-width: 460px; opacity: .75; }
+.mgroup { margin-top: 12px; }
+.mg-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-bottom: 4px; border-bottom: 2px solid var(--ink); margin-bottom: 4px; }
+.mg-h b { font: 800 16px var(--disp); letter-spacing: .08em; } .mg-h small { font-size: 12px; opacity: .7; }
+.mrow { display: grid; grid-template-columns: 22px 1fr 140px 90px 80px; gap: 10px; align-items: center; padding: 7px 4px; border-bottom: 1px solid var(--ln); font-size: 14px; }
+.mchk { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--ln2); display: grid; place-items: center; font-size: 11px; color: #fff; }
+.mrow.done .mchk { background: var(--g); border-color: var(--g); } .mrow.done .mtx { opacity: .55; text-decoration: line-through; }
+.mbar { height: 8px; border-radius: 4px; background: var(--sunk); overflow: hidden; } .mbar i { display: block; height: 100%; background: var(--acc); }
+.mrow.done .mbar i { background: var(--g); }
+.mpr { font: 700 12px var(--disp); text-align: right; } .mxp { font: 800 12px var(--disp); color: var(--acc); text-align: right; }
+@media (max-width: 700px) { .mrow { grid-template-columns: 22px 1fr 70px; } .mrow .mbar, .mrow .mxp { display: none; } }

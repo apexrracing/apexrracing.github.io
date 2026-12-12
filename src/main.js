@@ -1,5 +1,6 @@
 // Entry point: renderer, main loop, app state machine, rewards & achievements.
 import * as THREE from 'three';
+import { missionsAfterRace } from './missions.js';
 import { CARS, TRACKS, CUPS, POINTS, DIFFICULTY, ACHIEVEMENTS, badgeHtml, BOT_COLORS, levelReward } from './config.js';
 import { profile, save, saveNow, level, upgradesOf, paintOf, unlock, payLevels } from './save.js';
 import { initInput, pollInput, endFrame, pausePressed, isTouchDevice, setupTouch, resetTouch, touchMap, keyPressed, KEY_HELP } from './input.js';
@@ -190,6 +191,14 @@ function onRaceEnd(res) {
         if (myPos === 1) app.achieve('cup_' + cup.id);
         P.career = null;
       }
+    }
+  }
+  // missions (from level 5): progress from this race, XP for every mission finished
+  if (!res.split && me) {
+    const mdone = missionsAfterRace({ mode: res.mode, online: !!res.online, pos: me.pos, dmg: me.dmg ?? 100, track: cfg.track, diff: cfg.diff ?? 1, drift: res.drift?.[0] || 0, km: (res.distance || 0) / 1000, missiles: res.statDelta?.missileHits || 0 });
+    if (mdone.length) {
+      const xp = mdone.reduce((a, m) => a + m.xp, 0); out.missions = mdone; out.xp += xp;
+      sfx.achievement(); globalToast('🎯', mdone.length > 1 ? `${mdone.length} MISSIONS COMPLETE` : 'MISSION COMPLETE', `${mdone.map(m => m.text).join(' · ')} · +${fmtNum(xp)} XP`);
     }
   }
   // level-ups pay credits (once per level, also after a code raised the level)

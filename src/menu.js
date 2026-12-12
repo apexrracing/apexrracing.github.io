@@ -7,6 +7,7 @@ import { buildCar, repaint, disposeCar } from './carModels.js';
 import { getEnvMap } from './world.js';
 import { profile, save, saveNow, level, levelXp, upgradesOf, paintOf, resetProfile, owns, cupOpen, trackOpen, isFull, carLevelOk, ownerTier, setMode, redeem, badgeOk, myBadges, toggleBadge, nickCost, renameNick } from './save.js';
 import { tryCode, calibAvailable } from './calib.js';
+import { missionBoard, missionsOpen, openMissionCount, MISSION_LVL, PER_LEVEL, MISSION_SHARE } from './missions.js';
 import { initAudio, sfx, music } from './audio.js';
 import { keyPressed, anyPadPressed, KEY_HELP, isTouchDevice } from './input.js';
 import { $, clamp, fmtTime, ordinal, fmtNum, rnd } from './utils.js';
@@ -213,7 +214,7 @@ export class Menu {
   topbar(title, back = 'main') {
     const P = this.P, L = level(), x0 = levelXp(L), x1 = levelXp(L + 1);
     return `<div class="topbar">${back ? `<button class="back" data-act="back" data-back="${back}">←</button>` : ''}<h1>${title}</h1><div class="sp"></div>
-      ${myBadges().length ? `<button class="chip bchip" data-act="badges" title="Your badges">${badgesHtml(myBadges())}</button>` : ''}<button class="chip lvl" data-act="levels" title="Levels and unlocks">LV ${L}<div class="xp"><i style="width:${L >= MAX_LEVEL ? 100 : clamp((P.xp - x0) / (x1 - x0) * 100, 0, 100)}%"></i></div></button>
+      ${myBadges().length ? `<button class="chip bchip" data-act="badges" title="Your badges">${badgesHtml(myBadges())}</button>` : ''}<button class="chip lvl" data-act="levels" title="Levels, unlocks and missions">${(() => { const n = openMissionCount(); return n ? `<em class="mdot" title="${n} open missions">${n}</em>` : ''; })()}LV ${L}<div class="xp"><i style="width:${L >= MAX_LEVEL ? 100 : clamp((P.xp - x0) / (x1 - x0) * 100, 0, 100)}%"></i></div></button>
       <div class="chip cr">₵ <b>${fmtNum(P.credits)}</b></div></div>`;
   }
 
@@ -594,7 +595,7 @@ export class Menu {
 
   // levels: what every level unlocks and how far away it is
   scr_levels(p) {
-    const P = this.P, L = level(), full = isFull();
+    const P = this.P, L = level(), full = isFull(), tab = this.lvTab || 'road';
     const RANKS = [[1, 'ROOKIE'], [5, 'AMATEUR'], [10, 'PRO'], [15, 'ELITE'], [20, 'MASTER'], [25, 'LEGEND'], [30, 'ICON'], [35, 'TITAN'], [40, 'VETERAN'], [45, 'MYTH'], [50, 'IMMORTAL']];
     const rankOf = l => RANKS.filter(r => l >= r[0]).pop()[1];
     const toNext = L >= MAX_LEVEL ? 0 : levelXp(L + 1) - P.xp;
@@ -641,10 +642,26 @@ export class Menu {
           <div class="lvbar"><i style="width:${pct}%"></i><span>${L >= MAX_LEVEL ? '' : fmtNum(P.xp - x0) + ' / ' + fmtNum(x1 - x0)}</span></div>
           <div class="lvi-d">${fmtNum(P.xp)} XP total · every race gives XP, better finishes give more${full ? ' · <b>Owner mode: everything is open</b>' : ''}</div>
         </div>
-        ${nb ? `<div class="lvnext"><small>NEXT UNLOCK · LEVEL ${nb.l}</small>${nb.r.k === 'car' ? carImg(nb.r.c) : `<div class="rt-ico">${nb.r.k === 'upg' ? '🔧' : '🎨'}</div>`}<b>${nb.r.t}</b></div>` : ''}
+        ${nb ? `<div class="lvnext"><small>NEXT UNLOCK · LEVEL ${nb.l}</small>${nb.r.k === 'car' ? carImg(nb.r.c) : nb.r.k === 'badge' ? `<div class="rt-ico">${badgeHtml(nb.r.id, 'big')}</div>` : `<div class="rt-ico">${nb.r.k === 'upg' ? '🔧' : '🎨'}</div>`}<b>${nb.r.t}</b></div>` : ''}
       </div>
-      <div class="rtrack" data-hscroll><div class="rt-rail"></div>${tiles.join('')}</div>
-      <div class="desc lvfoot">Scroll the road to see every reward · claimed rewards are added automatically</div></div>`;
+      ${(() => { const n = openMissionCount(); return `<div class="seg lvtabs"><button class="${tab === 'road' ? 'on' : ''}" data-act="lvtab:road">REWARDS ROAD</button><button class="${tab === 'miss' ? 'on' : ''}" data-act="lvtab:miss">MISSIONS${missionsOpen() ? ` <em class="mdot">${n}</em>` : ' 🔒'}</button></div>`; })()}
+      ${tab === 'miss' ? this.missionsPanel() : `<div class="rtrack" data-hscroll><div class="rt-rail"></div>${tiles.join('')}</div>
+      <div class="desc lvfoot">Scroll the road to see every reward · claimed rewards are added automatically</div>`}</div>`;
+  }
+
+  // missions: five per level from MISSION_LVL; unfinished ones stay open
+  missionsPanel() {
+    if (!missionsOpen()) return `<div class="panel glass mpanel"><div class="mlock">🎯<b>MISSIONS UNLOCK AT LEVEL ${MISSION_LVL}</b><small>From level ${MISSION_LVL}, every level gives you ${PER_LEVEL} missions. Finishing all ${PER_LEVEL} of a level pays ${Math.round(MISSION_SHARE * 100)}% of the XP you need for the next level.</small></div></div>`;
+    const board = missionBoard(), open = board.filter(g => g.list.some(m => !m.done)), doneN = board.length - open.length;
+    const fmtP = m => m.unit === 'km' ? `${(+m.p).toFixed(1)} / ${m.n} km` : `${m.p} / ${m.n}`;
+    const groups = open.reverse().map(g => {
+      const left = g.list.filter(m => !m.done).length;
+      return `<div class="mgroup"><div class="mg-h"><b>LEVEL ${g.L} MISSIONS</b><small>${PER_LEVEL - left} / ${PER_LEVEL} done · +${fmtNum(g.xp)} XP each</small></div>
+        ${g.list.map(m => `<div class="mrow ${m.done ? 'done' : ''}"><span class="mchk">${m.done ? '✔' : ''}</span><span class="mtx">${m.text}</span><span class="mbar"><i style="width:${Math.round(m.p / m.n * 100)}%"></i></span><span class="mpr">${m.done ? 'DONE' : fmtP(m)}</span><span class="mxp">+${fmtNum(g.xp)} XP</span></div>`).join('')}</div>`;
+    }).join('');
+    return `<div class="panel glass mpanel"><div class="desc">Every level gives ${PER_LEVEL} new missions. Missions you haven't finished stay open until you do. Finishing all ${PER_LEVEL} of a level pays ${Math.round(MISSION_SHARE * 100)}% of the XP that level needs. Progress counts in every mode.</div>
+      ${groups || '<div class="mlock">✔<b>ALL MISSIONS DONE</b><small>Reach the next level for five new ones.</small></div>'}
+      ${doneN ? `<div class="desc" style="margin-top:8px">${doneN} level${doneN > 1 ? 's' : ''} of missions fully completed</div>` : ''}</div>`;
   }
 
   startQuick(kind) {
@@ -863,10 +880,12 @@ export class Menu {
         <div class="desc" style="text-align:center">${myPos <= 3 ? `You finished ${ordinal(myPos)}! Prize ₵${fmtNum(prize)}${myPos === 1 ? ' · Next cup unlocked!' : ''}` : `You finished ${ordinal(myPos)}. Top 3 is needed to unlock the next cup.`}</div>`;
     }
     const btns = res.online
-      ? (net.status === 'lobby' ? `<button class="btn big" data-act="olobby" data-primary>BACK TO LOBBY</button><button class="btn ghost" data-act="oleave">LEAVE LOBBY</button>` : `<div class="desc">${net.error || 'The lobby has closed.'}</div><button class="btn" data-act="quitmain" data-primary>MAIN MENU</button>`)
+      ? (net.status === 'lobby' ? (net.isHost
+        ? `<button class="btn big" data-act="oagain" data-primary>PLAY AGAIN</button><button class="btn ghost" data-act="olobby">BACK TO LOBBY</button><button class="btn ghost" data-act="oleave">LEAVE LOBBY</button>`
+        : `<div class="desc" style="width:100%;text-align:center">Stay here: when the host presses PLAY AGAIN you join the next race automatically.</div><button class="btn big" data-act="olobby" data-primary>BACK TO LOBBY</button><button class="btn ghost" data-act="oleave">LEAVE LOBBY</button>`) : `<div class="desc">${net.error || 'The lobby has closed.'}</div><button class="btn" data-act="quitmain" data-primary>MAIN MENU</button>`)
       : res.mode === 'tutorial' ? `<button class="btn ghost" data-act="again">REPLAY TUTORIAL</button><button class="btn" data-act="go:quick:quick" data-primary>FIRST RACE →</button><button class="btn ghost" data-act="quitmain">MAIN MENU</button>` : cfg.cup
       ? `<button class="btn big" data-act="${out.cupDone ? 'go:career' : 'cupnext:' + cfg.cup}" data-primary>CONTINUE</button>`
-      : `<button class="btn" data-act="again" data-primary>RACE AGAIN</button><button class="btn ghost" data-act="go:quick:${res.split ? 'split' : res.mode === 'trial' ? 'trial' : res.mode === 'drift' ? 'drift' : 'quick'}">CHANGE SETUP</button><button class="btn ghost" data-act="quitmain">MAIN MENU</button>`;
+      : `<button class="btn" data-act="again" data-primary>PLAY AGAIN</button><button class="btn ghost" data-act="go:quick:${res.split ? 'split' : res.mode === 'trial' ? 'trial' : res.mode === 'drift' ? 'drift' : 'quick'}">CHANGE SETUP</button><button class="btn ghost" data-act="quitmain">MAIN MENU</button>`;
     this.overlayHtml(`<div class="modal glass res"><h1>${title}</h1><div class="sub">${sub}</div>${trial}${rows}${rew}${cup}<div class="btns">${btns}</div></div>`);
   }
 
@@ -935,6 +954,7 @@ export class Menu {
       case 'cupnext': this.closeOverlay(); app.quitRace(); this.show('cup', { id: b }); break;
       case 'abandon': P.career = null; saveNow(); re(); break;
       case 'rtab': this.recTab = b; re(); break;
+      case 'lvtab': this.lvTab = b; re(); break;
       case 'badges': this.recTab = 'ach'; this.show('records'); break;
       case 'badge': if (toggleBadge(b)) { if (net.status === 'lobby') net.setInfo(this.netInfo()); re(); } else { sfx.deny(); if (badgeOk(b)) app.globalToast('🏅', `UP TO ${MAX_BADGES} BADGES`, 'Take one off to wear this one'); } break;
       case 'sset': P.settings[b] = b === 'camera' ? +c : c; app.applySettings(); if (this.overlay) this.pauseOverlay(true); else re(); break;
@@ -962,6 +982,12 @@ export class Menu {
       case 'okick': { const pl = net.players.find(x => x.id === b); if (pl && confirm(`Remove ${pl.name} from the lobby?`)) net.kick(b); break; }
       case 'otog': net.setSettings({ [b]: !net.settings[b] }); break;
       case 'olobby': this.closeOverlay(); app.quitRace(null); this.show('online'); break;
+      case 'oagain': { // host: rematch with the same lobby and settings once everyone has finished
+        const busy = net.players.filter(p => p.status === 'race' && p.id !== net.selfId);
+        if (busy.length) { sfx.deny(); app.globalToast('🌐', 'NOT YET', `Waiting for ${busy.map(p => p.name).join(', ')} to finish`); break; }
+        const me = net.me(); if (me) me.status = 'lobby';
+        this.startOnline(); break;
+      }
       case 'oquit': this.closeOverlay(); app.quitRace(null); this.show('online'); break;
       case 'gsignin': signInGoogle(); break;
       case 'gsignout':

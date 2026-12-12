@@ -137,6 +137,10 @@ function mergeSlot(a, b, aNewer) {
   o.paint = n.paint || {}; o.car = n.car; o.car2 = n.car2; o.career = n.career ?? null;
   o.cups = minMap(a.cups, b.cups);
   o.ach = minMap(a.ach, b.ach);
+  // missions: the earlier start level and the most progress of both
+  const ma = a.missions || {}, mb = b.missions || {}, mp = { ...(ma.p || {}) };
+  for (const [L, arr] of Object.entries(mb.p || {})) mp[L] = (Array.isArray(arr) ? arr : []).map((v, i) => Math.max(v || 0, (mp[L] || [])[i] || 0)).concat((mp[L] || []).slice((arr || []).length));
+  o.missions = { from: Math.min(ma.from || 99, mb.from || 99) === 99 ? 5 : Math.min(ma.from || 99, mb.from || 99), p: mp };
   o.stats = { ...(a.stats || {}) };
   for (const [k, v] of Object.entries(b.stats || {})) o.stats[k] = Math.max(o.stats[k] || 0, v || 0);
   return o;

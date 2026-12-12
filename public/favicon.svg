@@ -1,6 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <rect width="64" height="64" rx="13" fill="#141414"/>
-  <rect x="8" y="10" width="9" height="9" fill="#ff4f1a"/>
-  <path fill="#fff" fill-rule="evenodd" d="M13 54 L30 10 H43 L52 54 H41 L39.6 46 H27.6 L24.4 54 Z M30.4 38 H38.3 L36.4 22 Z"/>
-  <rect x="10" y="57" width="44" height="3" rx="1.5" fill="#ff4f1a"/>
+  <g fill="#ff4f1a">
+    <rect x="5" y="15" width="16" height="3" rx="1.5"/>
+    <rect x="11" y="21" width="12" height="3" rx="1.5"/>
+  </g>
+  <path fill="#fff" d="M5 32.4 H13.4 V34.6 H11 V37 H8.6 V34.6 H5 Z"/>
+  <path fill="#fff" d="M4 43.6 C4 40.2 5.8 38.2 9.6 37.4 L20 35.6 C25 30.2 31 27.6 38 27.6 L42 27.6 C46 27.6 50 29.6 53 33.4 L58 34.6 C61 35.4 62 37.4 62 40 L62 42.6 C62 44.4 61 45.4 59.4 45.4 L55.6 45.4 A7 7 0 0 0 42.2 45.4 L24.4 45.4 A7 7 0 0 0 11 45.4 L6 45.4 C4.8 45.4 4 44.6 4 43.6 Z"/>
+  <path fill="#141414" d="M24.4 35.2 C28.4 31.4 32.4 29.6 38 29.6 L41.4 29.6 C44.4 29.6 47.4 31.2 49.6 34.4 Z"/>
+  <rect x="9" y="39" width="49" height="2.6" fill="#ff4f1a"/>
+  <g fill="#141414" stroke="#fff" stroke-width="2.6">
+    <circle cx="17.7" cy="46" r="5.2"/>
+    <circle cx="48.9" cy="46" r="5.2"/>
+  </g>
+  <g fill="#ff4f1a"><circle cx="17.7" cy="46" r="1.9"/><circle cx="48.9" cy="46" r="1.9"/></g>
 </svg>

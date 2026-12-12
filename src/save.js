@@ -9,7 +9,7 @@ const OLD_KEYS = ['apexUltimate.v2', 'apexUltimate.v1', 'apexUltimate', 'apexArc
 
 // progress that belongs to the active account mode (normal player / owner); everything else
 // (name, records, settings, used codes) is shared by both modes
-export const SLOT_KEYS = ['credits', 'xp', 'lvlPaid', 'owned', 'upgrades', 'paint', 'car', 'car2', 'cups', 'career', 'ach', 'stats'];
+export const SLOT_KEYS = ['credits', 'xp', 'lvlPaid', 'owned', 'upgrades', 'paint', 'car', 'car2', 'cups', 'career', 'ach', 'stats', 'missions'];
 
 const freshSlot = () => ({
   credits: 2500, xp: 0, lvlPaid: 1,
@@ -21,6 +21,7 @@ const freshSlot = () => ({
   career: null,
   ach: {},               // achievement id -> timestamp
   stats: { races: 0, wins: 0, podiums: 0, missileHits: 0, driftBest: 0, km: 0 },
+  missions: { from: 5, p: {} }, // missions.js: first mission level + progress per level
 });
 
 const DEFAULTS = () => ({
@@ -47,7 +48,15 @@ const DEFAULTS = () => ({
 
 let data = load();
 
+// missions arrived in Dec 2026: players already past level 5 start at their current level
+function fixMissions(s) {
+  if (!s || typeof s !== 'object') return;
+  const m = s.missions;
+  if (!m || typeof m !== 'object' || !(m.from >= 5)) s.missions = { from: Math.max(5, level(isFinite(s.xp) ? s.xp : 0)), p: {} };
+  else if (!m.p || typeof m.p !== 'object') m.p = {};
+}
 function clean(d) {
+  fixMissions(d); if (d.slot && typeof d.slot === 'object') fixMissions(d.slot);
   const def = DEFAULTS();
   for (const k of Object.keys(def)) if (d[k] === undefined || d[k] === null && def[k] !== null) d[k] = def[k];
   d.settings = { ...def.settings, ...d.settings };
