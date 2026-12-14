@@ -205,12 +205,24 @@ export class Race {
     this.netHandlers = {
       state: (d, peerId) => {
         if (d.r !== this.cfg.raceId) return;
-        const now = performance.now();
+        const now = performance.now(), ts = +d.ts || 0;
+        if (!Array.isArray(d.c)) return;
         for (const s of d.c) {
           const c = this.byNet.get(s[0]);
           if (!c || !c.remote) continue;
           if (c.netId !== peerId && !(c.netId.startsWith('bot') && peerId === net.hostId)) continue; // only the owner may move a car
-          c.net = { s, t: now };
+          // the same snapshot can arrive twice (direct and relayed by the host) or late: keep the newest
+          let late = 0;
+          if (ts) {
+            if (c.netTs && ts <= c.netTs) continue;
+            c.netTs = ts;
+            // how much later than usual this one arrived (sender clock vs ours, minus the best seen):
+            // a Wi-Fi hiccup makes packets late, and we extrapolate them further to make up for it
+            const lat = Date.now() - ts;
+            c.netMin = c.netMin == null ? lat : Math.min(lat, c.netMin + .02);
+            late = Math.min(400, lat - c.netMin);
+          }
+          c.net = { s, t: now, late };
         }
       },
       event: (d, peerId) => {
@@ -231,10 +243,10 @@ export class Race {
           this.items.onNet(d, c);
         }
       },
+      // only the host link matters here: other players' cars get relayed by the host, and a
+      // car with no fresh data shows its own "weak connection" note (see applyRemote)
       lost: peerId => {
-        const c = this.byNet.get(peerId);
-        const who = peerId === net.hostId ? 'HOST' : c ? c.name.toUpperCase() : null;
-        if (who && this.views[0]) this.views[0].hud.toast(`CONNECTION TO ${who} LOST · RECONNECTING…`, 'bad');
+        if (peerId === net.hostId && this.views[0]) this.views[0].hud.toast('CONNECTION TO HOST LOST · RECONNECTING…', 'bad');
       },
       left: (peerId, timedOut) => {
         drop(this.byNet.get(peerId), timedOut ? 'DISCONNECTED' : 'LEFT THE RACE');
@@ -258,7 +270,7 @@ export class Race {
       Math.round(c.hp), r2(c.inv), r2(c.dead), r2(c.af), r2(c.al), r2(c.slip), r2(c.ctl.throttle), r2(c.shieldT || 0)];
     const list = [pack(this.humans[0])];
     if (this.net.isHost) for (const c of this.cars) if (c.ai && !c.isHuman && !c.eliminated) list.push(pack(c));
-    this.net.sendState({ r: this.cfg.raceId, c: list });
+    this.net.sendState({ r: this.cfg.raceId, ts: Date.now(), c: list });
   }
 
   // dead-reckon from the last snapshot and ease towards it
@@ -266,10 +278,13 @@ export class Race {
     const n = c.net;
     if (!n) return;
     const s = n.s, stale = (now - n.t) / 1000;
-    const hidden = stale > 3;
+    // a few seconds without news: say so once; only hide the car after a long silence
+    if (stale > 2.5 && !c.netWarned && c.isHuman && !c.finished) { c.netWarned = true; this.views[0]?.hud.toast(`${c.name.toUpperCase()} · WEAK CONNECTION`, 'bad'); }
+    else if (stale < .5) c.netWarned = false;
+    const hidden = stale > 6;
     if (hidden !== !!c.netHidden) { c.netHidden = hidden; c.mesh.visible = !hidden; }
     if (hidden) return;
-    const age = Math.min(.25, stale);
+    const age = Math.min(.4, stale + (n.late || 0) / 1000);
     const tx = s[1] + s[5] * age, ty = s[2] + (s[9] & 4 ? s[6] * age : 0), tz = s[3] + s[7] * age;
     if (!c.netInit || Math.hypot(tx - c.x, tz - c.z) > 12) { c.x = tx; c.y = ty; c.z = tz; c.h = s[4]; c.netInit = true; }
     else { const k = 1 - Math.exp(-dt * 14); c.x += (tx - c.x) * k; c.y += (ty - c.y) * k; c.z += (tz - c.z) * k; c.h += wrapAngle(s[4] - c.h) * k; }

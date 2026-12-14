@@ -35,9 +35,20 @@ const RELAYS = [
   'wss://nostr.data.haus', 'wss://relay.angor.io', 'wss://relay.nostrhub.fr', 'wss://nostr-01.yakihonne.com',
 ];
 // TURN relay for players whose networks block direct connections (strict routers, mobile
-// data, school/work Wi-Fi). No free public TURN works without an account any more, so this
-// is empty until one is configured: { urls: [...], username, credential }.
-const TURN = [];
+// data, carrier-grade NAT, school/work Wi-Fi). ExpressTURN free plan (1000 GB/month).
+// These credentials are static and end up in the page anyway; they only allow relaying.
+// UDP first, TCP for networks that block UDP. To change provider, edit only this list.
+const TURN = [{
+  urls: ['turn:free.expressturn.com:3478?transport=udp', 'turn:free.expressturn.com:3478?transport=tcp'],
+  username: '000000002112639308',
+  credential: 'uEjyEdKe0YsxhWR9it1R45gcNfY=',
+}];
+// Test switches in the page address: ?netrelay sends everything through the TURN server,
+// ?nethostrelay makes a guest ignore other guests' direct links and use the host relay.
+const DBG = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+const FORCE_TURN = DBG.has('netrelay'), FORCE_HOST_RELAY = DBG.has('nethostrelay');
+// How often guests tell the host which other players they can't reach directly
+const LINKS_MS = 2000;
 
 export class NetLobby {
   constructor() {
@@ -46,6 +57,8 @@ export class NetLobby {
     this.offset = 0; this.bestRtt = Infinity; // host clock − local clock (ms)
     this.listeners = new Set(); this.raceHandlers = null; this.timers = []; this.lost = new Map(); this.hostLostAt = 0; this.lastErr = '';
     this.banned = new Set(); // peers the host removed from this lobby
+    this.needKey = ''; this.needSame = 0;
+    this.needs = new Map(); // host: guest → set of players it can only hear through the host
   }
 
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
@@ -56,13 +69,13 @@ export class NetLobby {
 
   async open(code, asHost, info, settings) {
     this.close(true);
-    this.code = code; this.isHost = asHost; this.status = 'connecting'; this.banned = new Set(); this.error = ''; this.lastErr = ''; this.lastDiag = '';
+    this.code = code; this.isHost = asHost; this.status = 'connecting'; this.banned = new Set(); this.needs = new Map(); this.error = ''; this.lastErr = ''; this.lastDiag = '';
     this.diag = { t0: Date.now(), p2pFailed: 0, relayFailed: 0 };
     this.checkClock();
     this.info = info; // { name, car: { carId, color, stripe, upgrades } }
-    const room = this.room = joinRoom({ appId: APP_ID, password: 'apex:' + code, identity: 'none', maxUsers: MAX_PLAYERS, relayConfig: { urls: RELAYS }, ...(TURN.length ? { turnConfig: TURN } : {}) }, 'lobby-' + code);
+    const room = this.room = joinRoom({ appId: APP_ID, password: 'apex:' + code, identity: 'none', maxUsers: MAX_PLAYERS, relayConfig: { urls: RELAYS }, ...(TURN.length ? { turnConfig: TURN } : {}), ...(FORCE_TURN ? { rtcConfig: { iceTransportPolicy: 'relay' } } : {}) }, 'lobby-' + code);
     const act = n => room.makeAction(n);
-    this.a = { lobby: act('lobby'), hello: act('hello'), full: act('full'), start: act('start'), st: act('st'), ev: act('ev'), ping: act('ping'), pong: act('pong'), bye: act('bye'), kick: act('kick') };
+    this.a = { lobby: act('lobby'), hello: act('hello'), full: act('full'), start: act('start'), st: act('st'), ev: act('ev'), ping: act('ping'), pong: act('pong'), bye: act('bye'), kick: act('kick'), need: act('need'), fw: act('fw') };
     const self = await room.getSelf();
     if (this.room !== room) return; // closed while connecting
     this.selfId = self.peerId;
@@ -82,8 +95,20 @@ export class NetLobby {
     this.a.lobby.onMessage((d, { peerId }) => this.gotLobby(d, peerId));
     this.a.full.onMessage((_, { peerId }) => { if (!this.isHost && this.status === 'connecting') this.fail('That lobby is full (6/6).'); });
     this.a.start.onMessage((d, { peerId }) => { if (peerId === this.hostId) this.emit('start', d); });
-    this.a.st.onMessage((d, { peerId }) => { if (!this.banned.has(peerId)) this.raceHandlers?.state(d, peerId); });
-    this.a.ev.onMessage((d, { peerId }) => { if (!this.banned.has(peerId)) this.raceHandlers?.event(d, peerId); });
+    this.a.st.onMessage((d, { peerId }) => { if (this.banned.has(peerId) || (FORCE_HOST_RELAY && !this.isHost && peerId !== this.hostId)) return; this.raceHandlers?.state(d, peerId); this.forward('st', d, peerId); });
+    this.a.ev.onMessage((d, { peerId }) => { if (this.banned.has(peerId)) return; this.raceHandlers?.event(d, peerId); this.forward('ev', d, peerId); });
+    // host relay: a guest that has no working link to another guest gets that guest's
+    // messages through the host instead (the host is trusted anyway: it runs the lobby)
+    this.a.need.onMessage((d, { peerId }) => {
+      if (!this.isHost || this.banned.has(peerId)) return;
+      const ids = Array.isArray(d && d.ids) ? d.ids.map(String).filter(id => id !== peerId && id !== this.selfId).slice(0, MAX_PLAYERS) : [];
+      if (ids.length) this.needs.set(peerId, new Set(ids)); else this.needs.delete(peerId);
+    });
+    this.a.fw.onMessage((d, { peerId }) => {
+      if (this.isHost || peerId !== this.hostId || !d || typeof d.f !== 'string' || d.f === this.selfId) return;
+      if (d.k === 'st') this.raceHandlers?.state(d.d, d.f);
+      else if (d.k === 'ev') this.raceHandlers?.event(d.d, d.f);
+    });
     // the host removed us (only the host can, or whoever answers while we are still joining)
     this.a.kick.onMessage((_, { peerId }) => {
       if (this.isHost || (this.hostId ? peerId !== this.hostId : this.status !== 'connecting')) return;
@@ -106,6 +131,7 @@ export class NetLobby {
       this.emit('update');
       // no host answered → the code is wrong or the lobby is gone
       this.timers.push(setTimeout(() => { if (this.status === 'connecting') this.fail(this.joinFailReason()); }, 40000));
+      this.timers.push(setInterval(() => this.reportLinks(), LINKS_MS));
     }
   }
 
@@ -130,14 +156,14 @@ export class NetLobby {
     const d = this.diag || {}, up = this.relaysUp();
     if (d.skew != null && Math.abs(d.skew) > 45) return `Your computer's clock is ${Math.abs(d.skew)} seconds ${d.skew > 0 ? 'behind' : 'ahead'}, so the matchmaking servers ignore you. Fix it in Windows Settings → Time & language → Date & time → "Sync now", then try again.`;
     if (up === 0) return "Couldn't reach any matchmaking server. Your network, firewall, antivirus or an ad-blocker is blocking them — try another network or disable the blocker for this page.";
-    if (d.p2pFailed) return 'The lobby was found, but your network and the host’s don’t allow a direct connection between your computers (strict router, mobile data or school/work Wi-Fi). Try a different network on one side, e.g. a phone hotspot.';
+    if (d.p2pFailed) return 'The lobby was found, but your computer couldn’t connect to the host, not even through the relay server. Your network (often school/work Wi-Fi or a firewall) blocks it. Try a different network on one side, e.g. a phone hotspot.';
     return `No lobby found with code ${this.code}. Check the code, and that the host still has the lobby open.`;
   }
 
   fail(msg) { this.error = msg; this.lastDiag = this.diagLine(); this.close(true); this.status = 'error'; this.emit('update'); }
 
   close(silent) {
-    for (const t of this.timers) clearTimeout(t); this.timers = [];
+    for (const t of this.timers) { clearTimeout(t); clearInterval(t); } this.timers = []; this.needs = new Map();
     for (const t of this.lost.values()) clearTimeout(t); this.lost.clear(); this.hostLostAt = 0;
     if (this.room) {
       const r = this.room, bye = this.a && this.a.bye; this.room = null;
@@ -178,10 +204,13 @@ export class NetLobby {
       if (this.status === 'connecting' || this.status === 'lobby') this.sendHello(peerId);
       return;
     }
-    const first = !this.hostId;
+    const first = !this.hostId, prev = first ? null : this.players.map(p => p.id).filter(id => id !== peerId && id !== this.selfId);
     this.hostId = peerId; this.players = d.players; this.settings = d.settings;
     if (this.status === 'connecting') this.status = 'lobby';
     if (first) this.syncClock();
+    // the host is the judge of who is still here: anyone it dropped has left the race too
+    // (our own direct link to them may have died long before, while the host relayed them)
+    if (prev) for (const id of prev) if (!d.players.some(p => p.id === id)) { const t = this.lost.get(id); if (t) { clearTimeout(t); this.lost.delete(id); } this.raceHandlers?.left(id, true); }
     this.emit('update');
   }
   broadcastLobby() {
@@ -193,6 +222,9 @@ export class NetLobby {
   peerLost(peerId) {
     if (this.status === 'closed' || this.status === 'error' || this.lost.has(peerId)) return;
     const isHostLink = !this.isHost && peerId === this.hostId;
+    // a guest losing another guest is not a problem: the host relays that player from now on
+    // and tells us when they really leave
+    if (!this.isHost && !isHostLink) return;
     const p = this.players.find(x => x.id === peerId);
     if (!isHostLink && !p) return;
     console.warn('[net] lost link to', peerId, this.lastErr);
@@ -223,6 +255,7 @@ export class NetLobby {
       this.close(true); this.status = 'error'; this.emit('hostgone', { timedOut }); this.emit('update'); return;
     }
     if (this.isHost) {
+      this.needs.delete(peerId);
       const p = this.players.find(x => x.id === peerId);
       if (p) { this.players = this.players.filter(x => x !== p); this.emit('left', p); this.broadcastLobby(); }
     }
@@ -231,7 +264,7 @@ export class NetLobby {
   // host only: remove a player from the lobby (they cannot rejoin this lobby code)
   kick(peerId) {
     if (!this.isHost || peerId === this.selfId || !this.a) return;
-    this.banned.add(peerId);
+    this.banned.add(peerId); this.needs.delete(peerId);
     this.a.kick.send({}, { target: peerId }).catch(() => {});
     const t = this.lost.get(peerId); if (t) { clearTimeout(t); this.lost.delete(peerId); }
     this.raceHandlers?.left(peerId, false);
@@ -245,6 +278,27 @@ export class NetLobby {
   setStatus(s) { const m = this.me(); if (m) m.status = s; this.pushMe(); }
   pushMe() { if (this.isHost) this.broadcastLobby(); else if (this.hostId) this.sendHello(this.hostId); this.emit('update'); }
   setSettings(s) { if (!this.isHost) return; this.settings = { ...this.settings, ...s }; this.broadcastLobby(); }
+
+  // ── host relay ──
+  // guest: tell the host which players we can't hear directly (none → the host stops relaying)
+  reportLinks() {
+    if (this.isHost || !this.room || !this.hostId || this.status !== 'lobby') return;
+    let peers = {};
+    try { peers = this.room.getPeers() || {}; } catch {}
+    const ok = id => { const q = peers[id], pc = q && q.direct && q.connection; return !FORCE_HOST_RELAY && !!pc && !/failed|closed|disconnected/.test(pc.connectionState || ''); };
+    const ids = this.players.filter(p => p.id !== this.selfId && p.id !== this.hostId && !ok(p.id)).map(p => p.id);
+    const key = ids.join(',');
+    // repeat now and then even if unchanged, in case the host missed it
+    if (key === this.needKey && ++this.needSame % 5) return;
+    this.needKey = key; this.needSame = 0;
+    if (ids.length) console.warn('[net] relaying through host:', key);
+    this.a.need.send({ ids }, { target: this.hostId }).catch(() => {});
+  }
+  // host: pass a guest's message on to the guests that can't hear that guest directly
+  forward(k, d, from) {
+    if (!this.isHost || !this.needs.size) return;
+    for (const [to, set] of this.needs) if (to !== from && set.has(from)) this.a.fw.send({ k, f: from, d }, { target: to }).catch(() => {});
+  }
 
   // clock sync with the host (best of several round trips)
   syncClock() {
