@@ -76,6 +76,9 @@ export class HUD {
     this.e.dUnit.textContent = this.e.unit.textContent;
     if (!opts.wear) { this.e.fuel.style.display = this.e.tire.style.display = this.e.dFu.style.display = this.e.dTi.style.display = 'none'; }
     if (!opts.items) this.e.item.style.display = 'none';
+    if (opts.mode === 'f1') { // no nitro and no drift in F1 mode
+      this.e.nitroBox.style.display = this.e.dNi.style.display = this.e.drift.style.display = 'none';
+    }
     if (opts.mode === 'trial' || opts.mode === 'drift' || opts.mode === 'tutorial' || opts.split) this.e.board.style.display = 'none';
     this.cache = {}; this.flashV = 0; this.bannerT = 0; this.tick = 0;
     this.buildMap();
@@ -208,7 +211,7 @@ export class HUD {
       // the pit goal is fixed when the car stops in the box (c.pitGoal / c.pitProg, set by the race)
       const G = c.pitGoal, lo = G ? c.pitProg * 100 : 0, tyres = G && r.wear && G.tire > G.from.tire;
       pm = lo < 99.5 ? `<b>PIT BOX · SERVICE</b><div class="pbar"><i style="width:${lo.toFixed(0)}%"></i></div><small>${r.wear ? `Fuel to full · hull repaired · tyres only if under ${PHYS.TYRE_PIT_BELOW}% · +¼ nitro` : 'Hull repaired · +¼ nitro'}</small>`
-        : `<b>SERVICE COMPLETE</b><small>${r.wear ? (tyres ? 'New tyres · ' : 'Tyres kept · ') + 'full tank · ' : ''}hull repaired · +¼ nitro</small>`;
+        : `<b>SERVICE COMPLETE</b><small>${r.wear ? (tyres ? 'New tyres · ' : 'Tyres kept · ') + 'full tank · ' : ''}hull repaired${r.mode === 'f1' ? '' : ' · +¼ nitro'}</small>`;
     } else if (r.wear && !c.finished && c.dead <= 0) {
       const w = []; if (c.fuel < 20) w.push('LOW FUEL'); if (c.tire < PHYS.TYRE_GRIP_BELOW) w.push('WORN TYRES'); if (c.hp < 25) w.push('HEAVY DAMAGE');
       if (w.length) pm = `<b>${w.join(' · ')}</b><small>Pit lane is on the right, just after the start line</small>`;

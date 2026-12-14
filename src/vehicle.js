@@ -57,6 +57,7 @@ export class Car {
     let vf = this.vx * Fx + this.vz * Fz, vl = this.vx * Rx + this.vz * Rz;
     const sp = Math.hypot(this.vx, this.vz);
     const canDrive = env.started && !this.finishedStop;
+    if (env.f1) { c.drift = 0; c.nitro = 0; c.item = 0; } // F1 mode: steering, gas and brake only
 
     // controls
     let steerIn = c.steer, throttle = canDrive ? c.throttle : 0, brake = canDrive ? c.brake : 0;
@@ -155,7 +156,11 @@ export class Car {
     if (this.drifting) latGrip *= .5 / Math.sqrt(this.def.dr);
     else if (c.drift && canDrive) latGrip *= .62;
     if (this.spinT > 0) latGrip *= .25;
-    if (!this.isAI && !this.drifting) latGrip *= Math.max(.7, 1 - .14 * brake * (vf > 10) - .06 * Math.abs(this.steer) * (sp > 15));
+    // braking and turning together costs only a little grip, and the yaw limit follows the grip that is really
+    // left, so the nose never swings round faster than the tyres can follow (no snap oversteer under braking)
+    let keep = 1;
+    if (!this.isAI && !this.drifting) keep = Math.max(.84, 1 - .07 * brake * (vf > 10) - .03 * Math.abs(this.steer) * (sp > 15));
+    latGrip *= keep;
     let al = clamp(-vl * 11, -latGrip, latGrip);
     if (this.air) { al = 0; af = (this.nitroOn ? this.pw * .35 : 0) - .00012 * vf * Math.abs(vf); }
     this.slip = clamp((Math.abs(vl) - 2.5) / 7, 0, 1) + (this.drifting ? .45 : 0) + (brake > .5 && vf > 15 ? .25 : 0);
@@ -164,14 +169,14 @@ export class Car {
     const wb = 2.6;
     const steerMax = .62 / (1 + (sp / 17) ** 2);
     let target = -vf * Math.tan(this.steer * steerMax) / wb;
-    const lim = am * 1.15 / Math.max(Math.abs(vf), 5);
+    const lim = (c.drift && canDrive ? am : am * keep) * 1.06 / Math.max(Math.abs(vf), 5);
     target = clamp(target, -lim, lim);
     if (this.drifting) {
       const into = this.steer * this.driftDir;
       target = -this.driftDir * (.42 + .5 * (into + 1) / 2 + .15 * this.def.dr) * Math.min(1.25, sp / 22) * (sp > 0 ? 1.0 : 0);
       target += -clamp(vl / Math.max(vf, 6), -1, 1) * .6;
     } else if (vf > 0) {
-      target += -clamp(vl / Math.max(vf, 6), -1, 1) * 2.2;
+      target += -clamp(vl / Math.max(vf, 6), -1, 1) * (2.9 + 1.6 * brake); // the car straightens itself out of a slide, harder under braking
     }
     if (this.spinT > 0) target = 7 * (this.spinDir || 1);
     if (this.air) target = this.yawRate * Math.max(0, 1 - dt * 3) - this.steer * .35;
@@ -217,7 +222,7 @@ export class Car {
         if (n >= 0) { const K = T.kickers[n]; if (!K.side || T.sideOf(this.li, this.lat) === K.side) kick = K; }
       }
       // elsewhere a crest only throws the car when it really falls away faster than gravity
-      const crest = !T.nearKick[this.li] && vt2 * vt2 * -v2.k > gEff * 1.2 && vt2 > 14;
+      const crest = !T.nearKick[this.li] && vt2 * vt2 * -v2.k > gEff * (env.f1 ? 4 : 1.2) && vt2 > 14; // F1: only brutal crests throw the car
       if (kick && vt2 > 9) {
         this.air = true; this.airT = 0; this.kickAir = true;
         // past ~1.2x the design speed the launch angle flattens, so a nitro run doesn't overshoot the landing

@@ -87,7 +87,8 @@ export class Race {
 
   build() {
     const cfg = this.cfg, def = TRACKS[cfg.track];
-    this.track = buildTrack(def);
+    // F1 mode: a plain road (no jump ramps, no forks with boost pads or drift zones)
+    this.track = buildTrack(cfg.mode === 'f1' ? { ...def, jumps: [], forks: [] } : def);
     const settings = this.app.settings;
     this.world = buildWorld(this.track, { renderer: this.renderer, quality: settings.quality, weather: cfg.weather });
     this.scene = this.world.scene;
@@ -95,7 +96,7 @@ export class Race {
     const dust = th.gravel ? [.62, .5, .36] : def.theme === 'arctic' ? [.95, .97, 1] : def.theme === 'canyon' ? [.8, .55, .38] : [.8, .8, .78];
     this.fx = new FX(this.scene, { quality: settings.quality, dust });
     // wearRate 1.4: roughly 15% of the tyres per lap, so they drop under 30% after about 4 laps
-    this.env = { track: this.track, started: false, gripMul: this.world.gripMul, wear: this.wear, wearRate: Math.max(1, 3 / Math.max(1, this.laps === Infinity ? 3 : this.laps)) * 1.4, fuelRange: fuelRangeFor(this.track.L), lifeFactor: 1.4, assist: settings.assist };
+    this.env = { track: this.track, started: false, gripMul: this.world.gripMul, wear: this.wear, wearRate: Math.max(1, 3 / Math.max(1, this.laps === Infinity ? 3 : this.laps)) * 1.4, fuelRange: fuelRangeFor(this.track.L), lifeFactor: 1.4, f1: this.mode === 'f1', assist: settings.assist };
     if (this.mode === 'tutorial') { this.env.noDamage = true; this.tut = { k: 0, t: 0, steerT: 0, nitroT: 0, turbo: false, html: '' }; }
 
     // cars
@@ -615,7 +616,7 @@ export class Race {
       c.last = t;
       const isBest = t < c.best; c.best = Math.min(c.best, t);
       // records count from every mode (tutorial excepted) for the profile's driver (P1)
-      if (c.player === 0 && this.mode !== 'tutorial' && this.mode !== 'drift' && t > this.track.L / 200) {
+      if (c.player === 0 && this.mode !== 'tutorial' && this.mode !== 'drift' && this.mode !== 'f1' && t > this.track.L / 200) {
         const p0 = this.cfg.players[0];
         if (recordLap(this.trackKey(), t, { id: p0.carId, c: p0.color })) { this.newRecord = true; this.app.save(); this.notify(c, 'NEW TRACK RECORD  ' + fmtTime(t), 'gold'); sfx.bestLap(); }
         else if (isBest && c.lap > 1) this.notify(c, 'FASTEST LAP  ' + fmtTime(t), 'good');

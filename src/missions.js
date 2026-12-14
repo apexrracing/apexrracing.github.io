@@ -8,7 +8,7 @@ import { profile, level, levelXp, save } from './save.js';
 
 export const MISSION_LVL = 5, PER_LEVEL = 5, MISSION_SHARE = .6;
 const OPEN_TRACKS = TRACKS.map((t, i) => ({ t, i })).filter(x => !x.t.lock);
-const RACING = m => m === 'race' || m === 'items' || m === 'elim';
+const RACING = m => m === 'race' || m === 'f1' || m === 'items' || m === 'elim';
 
 // mission templates: n = target, ev(e) = progress this race gives (e = race summary)
 const POOL = {

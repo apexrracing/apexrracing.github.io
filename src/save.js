@@ -42,6 +42,7 @@ const DEFAULTS = () => ({
   settings: {
     master: .8, music: .45, sfx: .8, engine: .6,
     quality: 'high', units: 'kmh', camera: 0, fps: false, touch: 'auto', shake: 1, assist: false,
+    autoFull: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, // phones and tablets: go fullscreen on the first tap
   },
   rev: 0,                // time of the last local change
 });

@@ -34,7 +34,8 @@ The full map never pauses the race: your own car brakes to a stop while it is op
 ## Modes
 
 - **Career**: five cups, from Rookie to Legend.
-- **Quick Race**, **Elimination** and **Power-ups**. The item boxes hold missiles, shields, oil, turbos, jumps, repairs, and (with wear on) refuels and fresh tyres. What you get depends on what you need.
+- **Quick Race**, **F1**, **Elimination** and **Power-ups**. F1 is the classic mode: only steering, gas and brake. There is no nitro, no drifting, no items and no jump ramps, and the pit rules still apply when wear is on.
+- **Power-ups**: the item boxes hold missiles, shields, oil, turbos, jumps, repairs, and (with wear on) refuels and fresh tyres. What you get depends on what you need.
 - **Time Trial**, against your own ghost.
 - **Drift Attack**.
 - **Split Screen**, for two players.
@@ -68,7 +69,7 @@ The soundtrack was made by Noah (`public/music/menu.mp3` for the menus, `public/
 
 Every route split is a real choice. One side might have a jump, boost pads, a drift zone or a gravel shortcut, and the other side something different. Both sides take about the same time if you drive them well. Crossing layouts such as Sky Highway, Triple Knot and Suzuka pass over themselves on bridges.
 
-The five **Grand Prix circuits** open when you finish in the top three of the Expert Cup. Their layouts come from OpenStreetMap data (via [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT; © OpenStreetMap contributors, ODbL) and their heights from the Copernicus 90 m terrain model (through open-meteo.com). They are shortened, widened and smoothed for an arcade car by `tools/make-gp-tracks.mjs`, which writes `src/gpTracks.js`. Suzuka keeps its figure-eight crossover.
+The five **Grand Prix circuits** open when you finish in the top three of the Expert Cup. Their layouts come from OpenStreetMap data (via [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT; © OpenStreetMap contributors, ODbL) and their heights from the Copernicus 90 m terrain model (through open-meteo.com). They are drawn at 2.2 times the size of the other tracks (about 7.5 km a lap, so Grand Prix races in a cup are capped at 3 laps), widened and smoothed for an arcade car by `tools/make-gp-tracks.mjs`, which writes `src/gpTracks.js`. Suzuka keeps its figure-eight crossover.
 
 ## Project layout
 
@@ -99,3 +100,7 @@ Run `node tools/validate-tracks.mjs` after you edit a track in `config.js`.
 ## Credits
 
 The fonts are Barlow and Barlow Condensed (SIL Open Font License, see `src/fonts/OFL-LICENSE.txt`). Everything else is procedural.
+
+## On a phone
+
+Zoom is disabled (pinch, double-tap and the page-zoom keys). Settings has a Fullscreen button wherever the browser supports it (Android, iPad, desktop), and the title screen offers one on touch devices. iPhone Safari has no fullscreen API, so there the button explains how to add the game to the Home Screen, which opens it without the address bar, in landscape.

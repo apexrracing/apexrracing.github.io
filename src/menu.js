@@ -11,6 +11,7 @@ import { missionBoard, missionsOpen, openMissionCount, MISSION_LVL, PER_LEVEL, M
 import { initAudio, sfx, music } from './audio.js';
 import { keyPressed, anyPadPressed, KEY_HELP, isTouchDevice } from './input.js';
 import { $, clamp, fmtTime, ordinal, fmtNum, rnd } from './utils.js';
+import { fsApi, isFullscreen, isStandalone, isIOS, toggleFullscreen } from './fullscreen.js';
 import { net, newCode, cleanCode, MAX_PLAYERS, CODE_LEN } from './net.js';
 import { cloud, validName, NAME_HELP, fetchBoard, lbCached, flushLeaderboard, signInGoogle, signOutCloud } from './cloud.js';
 
@@ -254,6 +255,7 @@ export class Menu {
       <div class="tt-top"><div class="tt-logo"><i>APEX</i><span><b>ARCADE RACING</b><em>ULTIMATE</em></span></div>
         <div class="tt-sub">${TRACKS.length} tracks · ${CARS.length} cars · career · online · split-screen</div></div>
       <div class="tt-bot"><div class="tt-press">${touch ? 'TAP ANYWHERE TO START' : '<kbd>ENTER</kbd> PRESS TO START'}</div>
+        ${touch && this.fullscreenLabel() && this.fullscreenLabel() !== 'ACTIVE' ? '<button class="btn ghost sm tt-fs" data-act="fullscreen">⛶ PLAY FULLSCREEN</button>' : ''}
         <div class="credit">${touch ? 'Touch · Gamepad' : 'Keyboard · Gamepad · Touch'}</div></div></div>`;
   }
 
@@ -287,8 +289,8 @@ export class Menu {
     const best = P.laps[tr.id]?.t, bestDrift = P.drift[tr.id]?.s;
     let opts = '';
     if (kind === 'quick' || kind === 'split') {
-      opts += `<h2>MODE</h2>${seg('mode', [['race', 'RACE'], ['elim', 'ELIMINATION'], ['items', 'POWER-UPS']], q.mode)}`;
-      opts += `<div class="desc">${{ race: 'Classic race to the flag.', elim: 'Every 30 seconds the last car is knocked out. Survive!', items: 'Grab ? boxes for missiles, oil, shields, shockwaves, turbos, jumps, repairs, refuels and fresh tyres.' }[q.mode]}</div>`;
+      opts += `<h2>MODE</h2>${seg('mode', [['race', 'RACE'], ['f1', 'F1'], ['elim', 'ELIMINATION'], ['items', 'POWER-UPS']], q.mode)}`;
+      opts += `<div class="desc">${{ race: 'Classic race to the flag.', f1: 'Pure racing: steering, gas and brake. No nitro, no drifting, no power-ups and no jump ramps. Grip and braking points decide it.', elim: 'Every 30 seconds the last car is knocked out. Survive!', items: 'Grab ? boxes for missiles, oil, shields, shockwaves, turbos, jumps, repairs, refuels and fresh tyres.' }[q.mode]}</div>`;
       if (q.mode !== 'elim') opts += step('Laps', 'laps', q.laps);
       opts += step(kind === 'split' ? 'AI rivals' : 'Rivals', 'bots', clamp(q.bots, kind === 'split' ? 0 : 1, MAX_BOTS));
       opts += `<h2 style="margin-top:12px">DIFFICULTY</h2>${seg('diff', DIFFICULTY.map((d, i) => [i, d.n.toUpperCase()]), q.diff)}`;
@@ -436,7 +438,7 @@ export class Menu {
     const pool = CARS.filter(c => !humans.some(h => h.carId === c.id)).sort(() => rnd() - .5);
     const lvl = Math.min(3, S.diff);
     const bots = Array.from({ length: clamp(S.bots | 0, 0, Math.min(MAX_BOTS, 12 - humans.length)) }, (_, k) => ({ id: 'bot' + k, bot: true, name: botName(k), carId: (pool[k % pool.length] || CARS[k % CARS.length]).id, color: BOT_COLORS[k % BOT_COLORS.length], stripe: ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][k % 4], upgrades: { engine: lvl, tires: lvl, nitro: lvl, armor: lvl, aero: lvl } }));
-    const raceId = newCode(), mode = ['race', 'items', 'elim'].includes(S.mode) ? S.mode : 'race';
+    const raceId = newCode(), mode = ['race', 'f1', 'items', 'elim'].includes(S.mode) ? S.mode : 'race';
     if (mode === 'elim' && humans.length + bots.length < 2) { sfx.deny(); this.app.globalToast('🌐', 'ELIMINATION', 'Needs at least 2 cars — add AI rivals or wait for a friend'); return; }
     net.startRace({ online: true, raceId, mode, track: S.track, laps: S.laps, bots: bots.length, diff: S.diff, weather: S.weather, wear: !!S.wear && mode !== 'elim', netCars: [...humans, ...bots], goAt: Date.now() + 9000 });
   }
@@ -523,7 +525,7 @@ export class Menu {
           <div class="tp"><div class="tp-mapbox"><canvas class="tp-map" width="720" height="400"></canvas></div>
             <div class="tp-info"><div class="tp-name"><small>${space ? 'SPACE' : tr.theme.toUpperCase()}</small><b>${tr.n}</b></div><div class="tp-desc">${tr.d}</div>${legendHtml(this.trackFor(S.track))}</div></div>
           ${host ? `<div class="startbar" style="justify-content:space-between"><button class="btn ghost" data-act="otrack:-1">‹ PREV TRACK</button><button class="btn ghost" data-act="otrack:1">NEXT TRACK ›</button></div>` : ''}
-          <h2 style="margin-top:10px">MODE</h2>${seg('mode', [['race', 'RACE'], ['items', 'POWER-UPS'], ['elim', 'ELIMINATION']], S.mode || 'race')}
+          <h2 style="margin-top:10px">MODE</h2>${seg('mode', [['race', 'RACE'], ['f1', 'F1'], ['items', 'POWER-UPS'], ['elim', 'ELIMINATION']], S.mode || 'race')}
           ${S.mode === 'elim' ? '' : step('Laps', 'laps', S.laps)}${step('AI rivals', 'bots', clamp(S.bots | 0, 0, MAX_BOTS))}
           <h2 style="margin-top:10px">AI DIFFICULTY</h2>${seg('diff', DIFFICULTY.map((d, i) => [i, d.n.toUpperCase()]), S.diff)}
           <h2 style="margin-top:10px">WEATHER</h2>${seg('weather', wx, S.weather)}
@@ -671,7 +673,7 @@ export class Menu {
     const players = [this.playerCfg(1)];
     if (kind === 'split') players.push(this.playerCfg(2));
     if (kind === 'split' && players[1].carId === players[0].carId && players[1].color === players[0].color) { players[1].color = '#2fa8ff'; }
-    const cfg = { mode, track: q.track, laps: mode === 'elim' ? Infinity : q.laps, bots: clamp(q.bots, kind === 'split' ? 0 : 1, MAX_BOTS), diff: q.diff, weather: q.weather, wear: q.wear && (mode === 'race' || mode === 'items'), players };
+    const cfg = { mode, track: q.track, laps: mode === 'elim' ? Infinity : q.laps, bots: clamp(q.bots, kind === 'split' ? 0 : 1, MAX_BOTS), diff: q.diff, weather: q.weather, wear: q.wear && (mode === 'race' || mode === 'items' || mode === 'f1'), players };
     save(); this.app.startRace(cfg);
   }
 
@@ -726,7 +728,8 @@ export class Menu {
       const spare = CARS.map(c => c.id).filter(x => !used.has(x));
       for (const r of C.roster) if (r.carId === cup.car) r.carId = spare.shift() || r.carId;
     }
-    const cfg = { mode: 'race', track: TRACKS.findIndex(t => t.id === tid), laps: cup.laps, bots: 7, diff: cup.diff, weather: 'auto', wear: cup.laps >= 4, players: [this.playerCfg(1, cup.car)], cup: id, roster: C.roster };
+    const trIdx = TRACKS.findIndex(t => t.id === tid);
+    const cfg = { mode: 'race', track: trIdx, laps: TRACKS[trIdx].gp ? Math.min(cup.laps, 3) : cup.laps, bots: 7, diff: cup.diff, weather: 'auto', wear: cup.laps >= 4, players: [this.playerCfg(1, cup.car)], cup: id, roster: C.roster };
     saveNow(); this.app.startRace(cfg);
   }
 
@@ -822,11 +825,27 @@ export class Menu {
       <h2 style="margin-top:14px">GRAPHICS</h2><div class="row"><span>Quality</span>${seg('quality', [['low', 'LOW'], ['medium', 'MEDIUM'], ['high', 'HIGH']])}</div>
       <div class="row"><span>Show FPS</span><button class="toggle ${s.fps ? 'on' : ''}" data-act="stog:fps"></button></div>
       <label class="row"><span>Screen shake</span><input type="range" min="0" max="1.5" step="0.05" value="${s.shake}" data-set="shake"><b style="width:44px;text-align:right">${Math.round(s.shake * 100)}%</b></label>
+      ${this.fullscreenRows(s)}
       <h2 style="margin-top:14px">GAMEPLAY</h2><div class="row"><span>Speed units</span>${seg('units', [['kmh', 'KM/H'], ['mph', 'MPH']])}</div>
       <div class="row"><span>Default camera</span>${seg('camera', [[0, 'CHASE'], [1, 'FAR'], [2, 'HOOD']])}</div>
       <div class="row"><span>Steering assist</span><button class="toggle ${s.assist ? 'on' : ''}" data-act="stog:assist"></button><small>Extra grip for beginners</small></div>
       <div class="row"><span>Touch controls</span>${seg('touch', [['auto', 'AUTO'], ['on', 'ON'], ['off', 'OFF']])}</div>
       <div class="keys">${KEY_HELP.solo}<br>${KEY_HELP.pad}</div></div>`;
+  }
+  // fullscreen: the API where the browser has one; on iPhone the way to lose the address bar is the Home Screen app
+  fullscreenLabel() { return isStandalone() ? 'ACTIVE' : fsApi() ? (isFullscreen() ? 'EXIT' : 'ENTER') : isIOS() ? 'HOW TO' : ''; }
+  fullscreenRows(s) {
+    const l = this.fullscreenLabel(); if (!l) return '';
+    return `<h2 style="margin-top:14px">DISPLAY</h2><div class="row"><span>Fullscreen</span><button class="btn ghost sm" data-act="fullscreen" ${l === 'ACTIVE' ? 'disabled' : ''}>${l}</button>${!fsApi() && isIOS() && !isStandalone() ? '<small>Hides the address bar on iPhone</small>' : ''}</div>
+      ${fsApi() && !isStandalone() ? `<div class="row"><span>Go fullscreen on first tap</span><button class="toggle ${s.autoFull ? 'on' : ''}" data-act="stog:autoFull"></button></div>` : ''}`;
+  }
+  async fullscreenAction() {
+    if (isStandalone()) return;
+    if (fsApi()) { await toggleFullscreen(); if (!this.overlay) this.show(this.screen, this.params); return; }
+    if (isIOS()) this.overlayHtml(`<div class="modal glass"><h1>PLAY FULLSCREEN</h1>
+      <div class="desc" style="text-align:left;line-height:1.6">iPhone Safari cannot hide its address bar on a web page, but a Home Screen app has none:<br><br>
+      <b>1.</b> Tap the Share button <b>⎙</b> in Safari.<br><b>2.</b> Choose <b>Add to Home Screen</b>.<br><b>3.</b> Open <b>Apex Racing</b> from your Home Screen. It starts fullscreen, in landscape, and zoom is off.<br><br>Your progress stays the same.</div>
+      <div class="btns"><button class="btn" data-act="vclose" data-back data-primary>GOT IT</button></div></div>`);
   }
   scr_settings() {
     return `<div class="screen">${this.topbar('<span class="gear"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.2 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" fill="currentColor"/></svg></span>SETTINGS')}
@@ -855,7 +874,7 @@ export class Menu {
       ? `<button class="btn" data-act="resume" data-back>RESUME</button><button class="btn ghost" data-act="psettings">SETTINGS</button><button class="btn ghost" data-act="oquit">LEAVE RACE</button>`
       : `<button class="btn" data-act="resume" data-back>RESUME</button><button class="btn ghost" data-act="restart">RESTART</button><button class="btn ghost" data-act="psettings">SETTINGS</button>${extra}<button class="btn ghost" data-act="quit">QUIT</button>`;
     this.overlayHtml(`<div class="modal glass">${settings ? `<h1>SETTINGS</h1>${this.settingsBody()}<div class="btns"><button class="btn" data-act="pausemenu" data-back>BACK</button></div>` :
-      `<h1>${r.online ? 'MENU' : 'PAUSED'}</h1><div>${t.n} · ${r.online ? 'Online race · the race keeps running' : { race: 'Race', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[r.mode]}</div>
+      `<h1>${r.online ? 'MENU' : 'PAUSED'}</h1><div>${t.n} · ${r.online ? 'Online race · the race keeps running' : { race: 'Race', f1: 'F1', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[r.mode]}</div>
       <div class="btns">${btns}</div>
       <div class="keys">${r.split ? KEY_HELP.p1 + '<br>' + KEY_HELP.p2 : KEY_HELP.solo}<br>${KEY_HELP.pad}</div>`}</div>`);
   }
@@ -869,7 +888,7 @@ export class Menu {
     else if (res.mode === 'drift') title = fmtNum(res.drift[0] || 0) + ' PTS';
     else if (res.split) { const w = res.rows.find(r => r.player >= 0); title = (w.player === 0 ? 'PLAYER 1' : 'PLAYER 2') + ' WINS'; }
     else if (me) title = me.pos === 1 ? '🏆 VICTORY!' : ordinal(me.pos) + ' PLACE';
-    const sub = `${TRACKS[res.track].n} · ${res.online ? 'Online · ' : ''}${{ race: 'Race', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[res.mode]}${res.newRecord ? ' · <b style="color:var(--y)">NEW RECORD</b>' : ''}`;
+    const sub = `${TRACKS[res.track].n} · ${res.online ? 'Online · ' : ''}${{ race: 'Race', f1: 'F1', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[res.mode]}${res.newRecord ? ' · <b style="color:var(--y)">NEW RECORD</b>' : ''}`;
     const rows = res.mode === 'trial' || res.mode === 'drift' || res.mode === 'tutorial' ? '' : `<div class="rtab"><div class="hd"><b>POS</b><u style="border:0"></u><span>DRIVER</span><span>TIME</span><span>BEST LAP</span></div>${res.rows.map(r => `<div class="${r.player >= 0 ? 'me' : ''}"><b>${r.pos}</b><u style="background:${r.color}"></u><span>${r.name} <small>${CARS.find(c => c.id === r.car).n}</small></span><span>${r.eliminated ? 'OUT' : r.time == null ? '—' : r.pos === 1 ? fmtTime(r.time) : '+' + (r.gap ?? 0).toFixed(2) + 's'}</span><span>${fmtTime(r.best)}</span></div>`).join('')}</div>`;
     // records: lap time (any mode) or best drift lap, with the world rank once posted
     const tk = res.trackKey, isDrift = res.mode === 'drift', lbKind = isDrift ? 'drift' : 'laps';
@@ -928,6 +947,7 @@ export class Menu {
       case 'tscroll': { const st = this.ui.querySelector('.tracks'); if (st) st.scrollBy({ left: +b * st.clientWidth * .85, behavior: 'smooth' }); break; }
       case 'levels': if (app.state === 'race' || this.screen === 'levels') break; this.closeOverlay(); this.show('levels', { ret: this.screen || 'main', retParams: this.params }); break;
       case 'code': this.codeModal(); break;
+      case 'fullscreen': this.fullscreenAction(); break;
       case 'vgo': this.codeSubmit(); break;
       case 'vclose': this.coding = false; this.closeOverlay(); break;
       case 'omode': if (setMode(b)) { this.thumbCache = {}; app.globalToast(b === 'owner' ? '👑' : '🙂', b === 'owner' ? 'OWNER MODE' : 'NORMAL PLAYER', b === 'owner' ? 'Owner progress loaded' : 'Playing with normal progress · same account and name'); } re(); break;

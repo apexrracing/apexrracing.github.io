@@ -7,6 +7,7 @@ import { initInput, pollInput, endFrame, pausePressed, isTouchDevice, setupTouch
 import { initAudio, setVolumes, suspendAudio, sfx, music } from './audio.js';
 import { Race } from './race.js';
 import { Menu } from './menu.js';
+import { lockZoom, fsApi, isFullscreen, enterFullscreen } from './fullscreen.js';
 import { net } from './net.js';
 import { initCloud, cloud } from './cloud.js';
 import { $, clamp, fmtTime, ordinal, fmtNum, rnd } from './utils.js';
@@ -81,6 +82,7 @@ function startRace(cfg) {
       app.state = 'race';
       resetTouch();
       $('touch').classList.toggle('on', !!app.touch && !app.race.split);
+      $('touch').classList.toggle('f1', cfg.mode === 'f1'); // F1: gas, brake and steering only
       if (app.touch && !app.race.split && !$('touch').firstChild) setupTouch($('touch'));
       ensurePauseButton();
     } catch (e) {
@@ -160,7 +162,7 @@ function onRaceEnd(res) {
     if (res.mode === 'drift') P.stats.driftBest = Math.max(P.stats.driftBest || 0, res.drift[0] || 0);
     P.stats.km += res.distance / 1000;
     // achievements
-    const racing = res.mode === 'race' || res.mode === 'items' || res.mode === 'elim';
+    const racing = res.mode === 'race' || res.mode === 'f1' || res.mode === 'items' || res.mode === 'elim';
     if (racing && me.pos === 1) {
       app.achieve('first_win');
       if (TRACKS[cfg.track]?.id === 'moon') app.achieve('moonshot');
@@ -238,6 +240,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && app
 addEventListener('beforeunload', () => net.close(true));
 
 initInput();
+lockZoom();
+// first tap: go fullscreen where the browser allows it (needs a user gesture)
+addEventListener('pointerup', () => { if (P.settings.autoFull && fsApi() && !isFullscreen()) enterFullscreen(); }, { passive: true });
 app.applySettings();
 menu.show('title');
 initCloud();

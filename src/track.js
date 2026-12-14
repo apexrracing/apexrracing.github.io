@@ -29,7 +29,8 @@ export function controlPoints(def) {
     const n = def.polar.r.length;
     pts = def.polar.r.map((r, k) => { const a = k / n * Math.PI * 2; return [r * Math.cos(a), r * Math.sin(a), def.polar.y[k]]; });
   } else pts = def.pts.map(p => [...p]);
-  pts = pts.map(p => [p[0] * TRACK_SCALE, p[1] * TRACK_SCALE, p[2] * 1.4 * (def.ys || 1)]);
+  const sc = def.scale || 1; // per-track size multiplier (the Grand Prix circuits are drawn at 2.2x)
+  pts = pts.map(p => [p[0] * TRACK_SCALE * sc, p[1] * TRACK_SCALE * sc, p[2] * 1.4 * (def.ys || 1) * sc]);
   return pts;
 }
 
@@ -77,7 +78,7 @@ export function buildTrack(def) {
   let best = 1e9, start = 0;
   const back = Math.round(60 / step), ahead = Math.round(180 / step);
   if (def.start) { // explicit start: nearest sample to [x, z] (unscaled)
-    const sx = def.start[0] * TRACK_SCALE, sz = def.start[1] * TRACK_SCALE;
+    const sx = def.start[0] * TRACK_SCALE * (def.scale || 1), sz = def.start[1] * TRACK_SCALE * (def.scale || 1);
     for (let i = 0; i < N; i++) { const d = (xs[i] - sx) ** 2 + (zs[i] - sz) ** 2; if (d < best) { best = d; start = i; } }
   } else for (let i = 0; i < N; i++) {
     let m = 0;

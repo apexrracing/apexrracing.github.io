@@ -128,11 +128,11 @@ export const TRACKS = [
     forks: [{ a: .27, b: .4, L: 14, R: 14, kinds: ['boost', 'drift'], n: 'Knot Bend' }, { a: .6, b: .73, L: 16, R: 16, kinds: ['jump', 'dip+rough'], n: 'Deep Cut' }],
   },
   // ── Grand Prix circuits: real layouts and heights, shortened for an arcade race. Open after the Expert Cup. ──
-  { id: 'monza', lock: 'expert', gp: 1, n: 'Monza', d: 'The Temple of Speed: flat-out straights, heavy braking into chicanes and the big Parabolica.', theme: 'gpmonza', w: 16, grip: 1, bank: .3, pts: GP_MONZA },
-  { id: 'spa', lock: 'expert', gp: 1, n: 'Spa-Francorchamps', d: 'The Ardennes classic: the Eau Rouge climb, the Kemmel straight and a lap that never lets go.', theme: 'gpspa', w: 15, grip: 1, bank: .4, pts: GP_SPA },
-  { id: 'suzuka', lock: 'expert', gp: 1, n: 'Suzuka', d: 'Figure-eight Grand Prix track with the Esses, the Spoon curve and a bridge crossing over the circuit.', theme: 'gpsuzuka', w: 15, grip: 1, bank: .4, cross: true, pts: GP_SUZUKA },
-  { id: 'silverstone', lock: 'expert', gp: 1, n: 'Silverstone', d: 'Fast, flowing airfield circuit: Copse, Maggotts, Becketts and the Hangar Straight.', theme: 'gpsilverstone', w: 16, grip: 1, bank: .3, pts: GP_SILVERSTONE },
-  { id: 'monaco', lock: 'expert', gp: 1, n: 'Monaco', d: 'Barriers on both sides through the harbour streets: the hairpin, the tunnel run and the chicane.', theme: 'gpmonaco', w: 14, grip: 1, bank: .1, pts: GP_MONACO },
+  { id: 'monza', lock: 'expert', gp: 1, scale: 2.2, n: 'Monza', d: 'The Temple of Speed: flat-out straights, heavy braking into chicanes and the big Parabolica.', theme: 'gpmonza', w: 16, grip: 1, bank: .3, pts: GP_MONZA },
+  { id: 'spa', lock: 'expert', gp: 1, scale: 2.2, n: 'Spa-Francorchamps', d: 'The Ardennes classic: the Eau Rouge climb, the Kemmel straight and a lap that never lets go.', theme: 'gpspa', w: 15, grip: 1, bank: .4, pts: GP_SPA },
+  { id: 'suzuka', lock: 'expert', gp: 1, scale: 2.2, n: 'Suzuka', d: 'Figure-eight Grand Prix track with the Esses, the Spoon curve and a bridge crossing over the circuit.', theme: 'gpsuzuka', w: 15, grip: 1, bank: .4, cross: true, pts: GP_SUZUKA },
+  { id: 'silverstone', lock: 'expert', gp: 1, scale: 2.2, n: 'Silverstone', d: 'Fast, flowing airfield circuit: Copse, Maggotts, Becketts and the Hangar Straight.', theme: 'gpsilverstone', w: 16, grip: 1, bank: .3, pts: GP_SILVERSTONE },
+  { id: 'monaco', lock: 'expert', gp: 1, scale: 2.2, n: 'Monaco', d: 'Barriers on both sides through the harbour streets: the hairpin, the tunnel run and the chicane.', theme: 'gpmonaco', w: 14, grip: 1, bank: .1, pts: GP_MONACO },
 ];
 
 export const DIFFICULTY = [
