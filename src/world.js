@@ -541,6 +541,7 @@ export function buildWorld(track, opts) {
     im.renderOrder = 2; group.add(im);
   }
   function buildCity() {
+    if (th.dayCity) return buildTown();
     const winTex = tex(128, 256, (x, w, h) => {
       x.fillStyle = '#10121c'; x.fillRect(0, 0, w, h);
       for (let r = 0; r < 32; r++) for (let c = 0; c < 8; c++) {
@@ -561,6 +562,26 @@ export function buildWorld(track, opts) {
     const signCols = [0xff2bd6, 0x2bf3ff, 0xffe12b, 0x7a5cff, 0x2bff88];
     for (const l of blds) for (const p of l) if (rng() < .35) neon.push({ x: p.x, y: p.sy * (.3 + rng() * .5), z: p.z, sx: p.sx * 1.02, sy: 1.2 + rng() * 2, sz: p.sz * 1.02, ry: p.ry, c: new T.Color(signCols[Math.floor(rng() * 5)]) });
     inst(new T.BoxGeometry(1, 1, 1), new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.4 }), neon, false);
+  }
+  // a sunny harbour town (Monaco): pastel blocks with shuttered windows, terracotta roofs and a few palms are added by the theme
+  function buildTown() {
+    const facade = [['#efe3c8', '#d9c6a0'], ['#e8c9a6', '#c9a27a'], ['#f2efe6', '#cfc9bb'], ['#dcb89a', '#b98d6e']];
+    const mats = facade.map(([base, sh]) => new T.MeshStandardMaterial({
+      roughness: .85, map: tex(64, 128, (x, w, h) => {
+        x.fillStyle = base; x.fillRect(0, 0, w, h);
+        for (let r = 0; r < 16; r++) for (let c = 0; c < 5; c++) { x.fillStyle = '#3d4a5c'; x.fillRect(c * 12 + 4, r * 8 + 2, 6, 5); x.fillStyle = sh; x.fillRect(c * 12 + 3, r * 8 + 7, 8, 1); }
+      }),
+    }));
+    const blds = [[], [], [], []], roofs = [];
+    scatter(Math.round(380 * Q), 14, 230, (x, y, z) => {
+      const h = 14 + rng() ** 2 * 70, w = 14 + rng() * 18, d = 14 + rng() * 18;
+      if (y < 1.2 || !roadClear(x, z, Math.hypot(w, d) / 2, -1, 0, 3)) return false; // none in the water
+      const ry = Math.round(rng() * 4) * Math.PI / 2 + (rng() - .5) * .25;
+      blds[Math.floor(rng() * 4)].push({ x, y: y + h / 2 - .5, z, sx: w, sy: h, sz: d, ry });
+      roofs.push({ x, y: y + h + .35, z, sx: w * 1.04, sy: .7, sz: d * 1.04, ry });
+    });
+    blds.forEach((l, k) => inst(new T.BoxGeometry(1, 1, 1), mats[k], l));
+    inst(new T.BoxGeometry(1, 1, 1), lam(0xb5553a), roofs);
   }
   function buildMesas() {
     const mesas = [];

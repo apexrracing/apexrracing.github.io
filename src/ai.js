@@ -24,9 +24,14 @@ export class AIDriver {
     if (c.dead > 0) return;
     const sp = c.sp;
     // pit decision (taken while on the back half of the lap)
-    if (race.wear && !this.wantPit && c.lap >= 1 && c.lap < race.laps && c.li > N * .6 &&
-      (c.fuel < T.L * (100 / PHYS.FUEL_RANGE) * 1.1 + 6 || c.tire < 30 || c.hp < 38)) this.wantPit = true;
-    if (this.wantPit && c.inPit && c.fuel > 97 && c.tire > 97 && c.hp > 95) this.wantPit = false;
+    // fuel is judged at the next line crossing: stop if it won't cover another lap AND won't reach the finish
+    if (race.wear && !this.wantPit && c.lap >= 1 && c.lap < race.laps && c.li > N * .6) {
+      const lapFuel = T.L * 100 / race.env.fuelRange, atLine = c.fuel - (1 - c.li / N) * lapFuel;
+      const toFinish = (race.laps - c.lap - 1) * lapFuel * 1.06 + 4;
+      if ((atLine < lapFuel * 1.1 + 6 && atLine < toFinish) || c.tire < PHYS.TYRE_GRIP_BELOW + 2 || c.hp < 38) this.wantPit = true;
+    }
+    // done once fuel and hull are topped up and the tyres are either new or were good enough to keep
+    if (this.wantPit && c.inPit && c.fuel > 97 && (c.tire > 97 || c.tire >= PHYS.TYRE_PIT_BELOW) && c.hp > 95 && !(c.pitGoal && !c.pitGoal.done)) this.wantPit = false;
     if (this.wantPit && c.li > T.pit.out && c.li < N * .5) this.wantPit = false;
 
     // overtaking / avoidance: look for cars just ahead in our lane

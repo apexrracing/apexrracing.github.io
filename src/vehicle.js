@@ -72,7 +72,9 @@ export class Car {
       if (fo.stopT >= 2) { this.fuel = PHYS.FUEL_RESERVE; this.fuelOut = null; if (this.onFuelOut) this.onFuelOut(this, 'reserve'); }
     }
     // worn tyres: slower, vaguer steering on top of the lost grip
-    const tireSteer = env.wear ? .55 + .45 * this.tire / 100 : 1;
+    // tyres only lose grip once they are worn below PHYS.TYRE_GRIP_BELOW %
+    const tw = this.tire >= PHYS.TYRE_GRIP_BELOW ? 1 : this.tire / PHYS.TYRE_GRIP_BELOW;
+    const tireSteer = env.wear ? .55 + .45 * tw : 1;
     const rate = (c.analog ? 16 : (Math.sign(steerIn) !== Math.sign(this.steer) ? 11 : 6.5)) * tireSteer;
     this.steer += (steerIn - this.steer) * Math.min(1, dt * rate);
 
@@ -86,7 +88,7 @@ export class Car {
     // the run-off beside the road drives like the road itself (only gravel routes are rough)
     const surf = this.rough ? (dirtProof ? 1.02 : .8) : 1;
     const terrainBonus = (this.def.rally && T.grip < 1) ? 1.22 : (this.def.shape === 'monster' && gravel ? 1.12 : 1);
-    const tireF = env.wear ? .55 + .45 * Math.pow(this.tire / 100, .8) : 1;
+    const tireF = env.wear ? .55 + .45 * Math.pow(tw, .8) : 1;
     const gripM = this.grip * T.grip * env.gripMul * tireF * surf * terrainBonus * (env.assist && !this.isAI ? 1.08 : 1);
 
     // engine & boosts
@@ -191,8 +193,8 @@ export class Car {
     }
     // wear
     if (env.wear && canDrive) {
-      // a full tank lasts PHYS.FUEL_RANGE metres flat out (less throttle burns less)
-      this.fuel = Math.max(0, this.fuel - Math.abs(vf) * dt * (100 / PHYS.FUEL_RANGE) * (.35 + .65 * throttle));
+      // a full tank lasts env.fuelRange metres flat out (3.5 laps at a typical throttle; less throttle burns less)
+      this.fuel = Math.max(0, this.fuel - Math.abs(vf) * dt * (100 / env.fuelRange) * (.35 + .65 * throttle));
       this.tire = Math.max(0, this.tire - dt * (Math.abs(al) * .022 + brake * .12 * (vf > 5) + (this.drifting ? .5 : 0)) * this.wear * env.wearRate);
     }
 

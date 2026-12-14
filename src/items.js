@@ -1,17 +1,70 @@
 // Power-ups mode: item boxes, homing missiles, oil slicks, shields, shockwaves, turbo.
 import * as THREE from 'three';
-import { ITEMS } from './config.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { ITEMS, PHYS } from './config.js';
 import { rnd, clamp, wrapAngle } from './utils.js';
 import { sfx } from './audio.js';
 
 const T = THREE;
 
-function boxTexture() {
+// ── the item box: a glass crate in a bright frame, a spinning prize core with a ? above it, a ring and a light beam ──
+function glassTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
-  const g = x.createLinearGradient(0, 0, 128, 128); g.addColorStop(0, '#ff3bd4'); g.addColorStop(.5, '#3bd4ff'); g.addColorStop(1, '#ffd23f');
-  x.fillStyle = g; x.fillRect(0, 0, 128, 128); x.fillStyle = 'rgba(255,255,255,.85)'; x.font = 'bold 96px "Barlow Condensed", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('?', 64, 70);
-  x.strokeStyle = '#fff'; x.lineWidth = 8; x.strokeRect(4, 4, 120, 120);
+  const g = x.createLinearGradient(0, 0, 128, 128); g.addColorStop(0, '#ff4fd8'); g.addColorStop(.5, '#4fd8ff'); g.addColorStop(1, '#ffe14f');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  // soft panel: bright edges, darker centre, so the crate reads as glass and the core shows through
+  const r = x.createRadialGradient(64, 64, 10, 64, 64, 90); r.addColorStop(0, 'rgba(0,0,30,.55)'); r.addColorStop(.7, 'rgba(0,0,30,.1)'); r.addColorStop(1, 'rgba(255,255,255,.55)');
+  x.fillStyle = r; x.fillRect(0, 0, 128, 128);
+  x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = 1.5;
+  for (let i = -128; i < 256; i += 16) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 128, 128); x.stroke(); }
   const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t;
+}
+function questionTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  x.font = '800 104px "Barlow Condensed", "Arial Black", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.lineJoin = 'round'; x.lineWidth = 16; x.strokeStyle = '#2a1a6a'; x.strokeText('?', 64, 70);
+  const g = x.createLinearGradient(0, 20, 0, 120); g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#ffd23f'); x.fillStyle = g; x.fillText('?', 64, 70);
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t;
+}
+function beamTexture() {
+  const c = document.createElement('canvas'); c.width = 4; c.height = 64; const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 64, 0, 0); g.addColorStop(0, 'rgba(255,255,255,.9)'); g.addColorStop(.35, 'rgba(255,255,255,.28)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 4, 64);
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t;
+}
+function glowTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 32, 2, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,.9)'); g.addColorStop(.5, 'rgba(255,255,255,.25)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t;
+}
+// geometry and materials are shared by every box of a race; the colours are cycled in update()
+function boxAssets() {
+  const S = .78; // half-size of the frame
+  const bars = [];
+  for (const a of [-S, S]) for (const b of [-S, S]) {
+    bars.push(new T.CylinderGeometry(.05, .05, S * 2, 6).translate(a, 0, b));
+    bars.push(new T.CylinderGeometry(.05, .05, S * 2, 6).rotateZ(Math.PI / 2).translate(0, a, b));
+    bars.push(new T.CylinderGeometry(.05, .05, S * 2, 6).rotateX(Math.PI / 2).translate(a, b, 0));
+  }
+  for (const x of [-S, S]) for (const y of [-S, S]) for (const z of [-S, S]) bars.push(new T.SphereGeometry(.12, 10, 8).translate(x, y, z));
+  const gt = glassTexture();
+  return {
+    shell: new RoundedBoxGeometry(1.46, 1.46, 1.46, 3, .2),
+    frame: mergeGeometries(bars.map(g => g.toNonIndexed())),
+    core: new T.OctahedronGeometry(.46, 0),
+    ring: new T.TorusGeometry(1.08, .035, 6, 40).rotateX(Math.PI / 2),
+    beam: new T.CylinderGeometry(.55, .9, 9, 16, 1, true).translate(0, 4.5, 0),
+    disc: new T.CircleGeometry(1.6, 24).rotateX(-Math.PI / 2),
+    shellM: new T.MeshStandardMaterial({ map: gt, emissive: 0xffffff, emissiveMap: gt, emissiveIntensity: .35, transparent: true, opacity: .42, roughness: .15, metalness: .1, depthWrite: false, side: T.DoubleSide }),
+    frameM: new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: .9, roughness: .3, metalness: .4 }),
+    coreM: new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.6, roughness: .25, flatShading: true }),
+    ringM: new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .9 }),
+    beamM: new T.MeshBasicMaterial({ map: beamTexture(), color: 0x7fe8ff, transparent: true, opacity: .32, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }),
+    discM: new T.MeshBasicMaterial({ map: glowTexture(), color: 0x7fe8ff, transparent: true, opacity: .8, blending: T.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+    qM: new T.SpriteMaterial({ map: questionTexture(), transparent: true, depthWrite: false }),
+  };
 }
 
 export class ItemSystem {
@@ -19,20 +72,27 @@ export class ItemSystem {
     this.race = race; const { track: Tk, scene } = race;
     this.scene = scene; this.T = Tk;
     this.boxes = []; this.missiles = []; this.oils = []; this.time = 0; this.seq = 0;
-    const tex = boxTexture();
-    const mat = new T.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: .55, transparent: true, opacity: .92 });
-    const geo = new T.BoxGeometry(1.6, 1.6, 1.6);
+    const A = this.A = boxAssets();
     for (const i of Tk.itemRows) for (const f of [-.33, -.11, .11, .33]) {
       const lat = f * Tk.w, p = Tk.pos(i, lat);
-      const m = new T.Mesh(geo, mat); m.position.set(p.x, p.y + 1.3, p.z); m.castShadow = true; scene.add(m);
-      this.boxes.push({ m, x: p.x, y: p.y, z: p.z, i, active: true, t: 0, ph: rnd() * 6 });
+      const m = new T.Group(); m.position.set(p.x, p.y + 1.3, p.z);
+      const tumble = new T.Group(); m.add(tumble);
+      const shell = new T.Mesh(A.shell, A.shellM), frame = new T.Mesh(A.frame, A.frameM), core = new T.Mesh(A.core, A.coreM);
+      shell.renderOrder = 2; tumble.add(frame, core, shell);
+      const q = new T.Sprite(A.qM); q.scale.set(.85, .85, 1); q.position.y = 1.5; m.add(q);
+      const ring = new T.Mesh(A.ring, A.ringM); m.add(ring);
+      scene.add(m);
+      // light beam + glow on the road, so boxes can be spotted from far away
+      const beam = new T.Mesh(A.beam, A.beamM), disc = new T.Mesh(A.disc, A.discM);
+      beam.position.set(p.x, p.y, p.z); disc.position.set(p.x, p.y + .08, p.z); scene.add(beam, disc);
+      this.boxes.push({ m, tumble, core, ring, q, beam, disc, x: p.x, y: p.y, z: p.z, i, active: true, t: 0, ph: rnd() * 6 });
     }
   }
 
   // online: only the player who drives a car decides what happens to it
   owns(c) { return !this.race.online || !c.remote; }
   send(d) { if (this.race.online) this.race.net.sendEvent({ ...d, r: this.race.cfg.raceId }); }
-  takeBox(b) { b.active = false; b.m.visible = false; b.t = 3.5; this.race.fx.sparks(b.x, b.y + 1.3, b.z, 14, 6, [1, .6, 1]); }
+  takeBox(b) { b.active = false; b.m.visible = b.beam.visible = b.disc.visible = false; b.t = 3.5; this.race.fx.sparks(b.x, b.y + 1.3, b.z, 26, 8, [1, .8, .4]); this.race.fx.sparks(b.x, b.y + 1.3, b.z, 14, 5, [.4, .9, 1]); }
 
   // an item event from another player (already checked to be about a car they drive)
   onNet(d, c) {
@@ -47,9 +107,13 @@ export class ItemSystem {
     }
   }
 
+  // what a box gives: weighted by race position, and the pick-me-ups by how much the car needs them
+  // (refuel and new tyres only exist in races with fuel & tyre wear)
   roll(car) {
-    const order = this.race.order, pos = order.indexOf(car), n = order.length, f = n > 1 ? pos / (n - 1) : 0;
-    const w = { boost: .8 + f * 1.4, missile: .4 + f * 1.6, oil: 1.4 - f, shield: 1.2 - f * .6, shock: .2 + f * 1.2 };
+    const race = this.race, order = race.order, pos = order.indexOf(car), n = order.length, f = n > 1 ? pos / (n - 1) : 0;
+    const w = { boost: .8 + f * 1.4, missile: .4 + f * 1.6, oil: 1.4 - f, shield: 1.2 - f * .6, shock: .2 + f * 1.2,
+      jump: .6, repair: .15 + 1.7 * Math.pow(1 - car.hp / PHYS.MAX_HP, 1.2) };
+    if (race.wear) { w.fuel = .12 + 1.8 * Math.pow(1 - car.fuel / 100, 1.2); w.tyres = .12 + 1.8 * Math.pow(1 - car.tire / 100, 1.2); }
     let s = 0; for (const k in w) s += w[k];
     let r = rnd() * s; for (const k in w) { r -= w[k]; if (r <= 0) return k; }
     return 'boost';
@@ -57,11 +121,17 @@ export class ItemSystem {
 
   update(dt) {
     this.time += dt;
-    const race = this.race;
+    const race = this.race, A = this.A, hue = (this.time * .12) % 1;
+    A.coreM.color.setHSL(hue, .9, .6); A.coreM.emissive.setHSL(hue, 1, .5);
+    A.frameM.emissive.setHSL((hue + .5) % 1, .8, .62);
+    A.ringM.color.setHSL((hue + .3) % 1, 1, .7); A.beamM.color.setHSL((hue + .55) % 1, 1, .65); A.discM.color.copy(A.beamM.color);
     for (const b of this.boxes) {
-      if (!b.active) { b.t -= dt; if (b.t <= 0) { b.active = true; b.m.visible = true; } continue; }
-      b.m.rotation.y += dt * 1.6; b.m.rotation.x = Math.sin(this.time + b.ph) * .4;
-      b.m.position.y = b.y + 1.3 + Math.sin(this.time * 2.4 + b.ph) * .25;
+      if (!b.active) { b.t -= dt; if (b.t <= 0) { b.active = true; b.m.visible = b.beam.visible = b.disc.visible = true; } continue; }
+      b.tumble.rotation.y += dt * 1.6; b.tumble.rotation.x = Math.sin(this.time + b.ph) * .35;
+      b.core.rotation.y -= dt * 3.2; b.core.rotation.z += dt * 1.7;
+      b.ring.rotation.y += dt * 1.1; b.ring.rotation.z = Math.sin(this.time * 1.3 + b.ph) * .4;
+      b.m.position.y = b.y + 1.5 + Math.sin(this.time * 2.4 + b.ph) * .22;
+      b.q.position.y = 1.55 + Math.sin(this.time * 3 + b.ph) * .08;
       for (const c of race.cars) {
         if (c.dead > 0 || c.ghost || c.eliminated || !this.owns(c)) continue;
         if ((c.x - b.x) ** 2 + (c.z - b.z) ** 2 < 7 && Math.abs(c.y - b.y) < 3) {
@@ -85,7 +155,11 @@ export class ItemSystem {
       else if (k === 'missile') use = near.aheadD < 140;
       else if (k === 'oil') use = near.behindD < 35 || c.itemDelay < -10;
       else if (k === 'shock') use = near.count > 0;
-      if (use) this.use(c);
+      else if (k === 'repair') use = c.hp < 72;
+      else if (k === 'fuel') use = c.fuel < 55;
+      else if (k === 'tyres') use = c.tire < 60;
+      else if (k === 'jump') use = c.itemDelay < -3 && !c.air && c.sp > 25;
+      if (use || c.itemDelay < -14) this.use(c);
     }
     this.updateMissiles(dt); this.updateOils(dt);
     for (const c of race.cars) {
@@ -125,6 +199,30 @@ export class ItemSystem {
   apply(c, k, d, local) {
     const race = this.race, fx = race.fx;
     if (k === 'boost') { if (local) { c.boostT = Math.max(c.boostT, 2.2); c.boostKind = 'turbo'; } if (c.player >= 0) sfx.boost(2); }
+    // pick-me-ups: the driver's own client changes the car's state, everyone sees and hears it
+    else if (k === 'repair') {
+      if (local) c.hp = PHYS.MAX_HP;
+      fx.sparks(c.x, c.y + 1, c.z, 22, 5, [.3, 1, .5]);
+      if (c.player >= 0) { race.notify(c, 'HULL REPAIRED', 'good'); sfx.pickup(); }
+    }
+    else if (k === 'fuel') {
+      if (local) { c.fuel = 100; c.fuelOut = null; }
+      fx.sparks(c.x, c.y + .8, c.z, 18, 4, [1, .6, .15]);
+      if (c.player >= 0) { race.notify(c, 'TANK FULL', 'good'); sfx.pickup(); }
+    }
+    else if (k === 'tyres') {
+      if (local) c.tire = 100;
+      fx.sparks(c.x, c.y + .5, c.z, 18, 4, [.8, .85, 1]);
+      if (c.player >= 0) { race.notify(c, 'FRESH TYRES', 'good'); sfx.pickup(); }
+    }
+    else if (k === 'jump') {
+      if (local) {
+        if (!c.air) { c.vy = 11; c.air = true; c.airT = 0; c.airMax = 0; } else c.vy = Math.max(c.vy, 8);
+      }
+      fx.dustBurst?.(c.x, c.y, c.z, 12);
+      if (c.player >= 0 || race.near(c)) sfx.boost(1);
+      if (c.player >= 0) race.notify(c, 'JUMP!', 'boost');
+    }
     else if (k === 'shield') { c.shieldT = 7; if (c.player >= 0 || race.near(c)) sfx.shield(); }
     else if (k === 'shock') {
       const sx = +d.x || c.x, sy = +d.y || c.y, sz = +d.z || c.z;

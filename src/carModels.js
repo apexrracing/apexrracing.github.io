@@ -175,10 +175,54 @@ export function buildCar(d, col, st, opts = {}) {
   let profileY = null;
 
   if (d.open) {
-    S(Wd * .2, .28, Ln * .5, 0, .62, 0, paint); S(Wd * .17, .26, Ln * .2, Wd * .27, .55, -Ln * .05, paint); S(Wd * .17, .26, Ln * .2, -Wd * .27, .55, -Ln * .05, paint);
-    S(.17, .15, Ln * .3, 0, .46, Ln * .3, paint); S(.26, .26, .26, 0, .98, -Ln * .02, stripe); S(.14, .3, .4, 0, .98, -Ln * .2, paint);
-    M(Wd * 1.05, .05, .55, 0, .3, Ln / 2 + .1, stripe); M(.12, .25, .5, Wd * .52, .4, Ln / 2 + .1, stripe); M(.12, .25, .5, -Wd * .52, .4, Ln / 2 + .1, stripe);
-    M(Wd * .5, .06, .04, 0, .62, -Ln / 2 + .1, tail);
+    // open-wheel single-seater: monocoque, nose cone, sidepods, airbox, halo, exposed suspension and two wings
+    const rod = (x0, y0, z0, x1, y1, z1, th, c) => {
+      const m = add(new T.Mesh(BOX, typeof c === 'object' ? c : mat(c)), false), len = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+      m.scale.set(th, th, len); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); m.lookAt(x1 + body.position.x, y1, z1); return m;
+    };
+    const wx = Wd / 2 + .02, wzO = .32 * Ln;
+    // floor and tub
+    B(RB(Wd * .78, .05, Ln * .72, .02), 0, .2, -Ln * .02, dark);
+    B(RB(.56, .34, Ln * .5, .14), 0, .46, Ln * .02, paint);
+    // nose cone: tapers to a rounded tip
+    const nose = add(new T.Mesh(new T.CylinderGeometry(.075, .24, Ln * .34, 14).rotateX(Math.PI / 2), paint)); nose.scale.y = .72; nose.position.set(0, .36, Ln * .36);
+    S(.085, .07, .1, 0, .35, Ln * .52, paint);
+    // sidepods with dark intakes and cooling slats
+    for (const sx of [-1, 1]) {
+      B(RB(.52, .3, Ln * .3, .14), sx * .52, .42, -Ln * .1, paint);
+      M(.34, .17, .06, sx * .53, .46, Ln * .045, 0x0b0d10);
+      B(RB(.3, .14, Ln * .28, .06), sx * .4, .58, -Ln * .18, paint);
+    }
+    // cockpit surround, headrest and driver
+    B(RB(.38, .12, .62, .05), 0, .66, -Ln * .0, dark);
+    S(.16, .165, .17, 0, .72, -Ln * .045, 0xf4f4f4); S(.13, .1, .1, 0, .735, -Ln * .02, 0x10151c);
+    M(.32, .2, .08, 0, .78, -Ln * .13, dark);
+    // halo
+    rod(-.2, .68, Ln * .03, -.05, .98, Ln * .1, .045, dark); rod(.2, .68, Ln * .03, .05, .98, Ln * .1, .045, dark);
+    rod(-.2, .68, -Ln * .06, -.2, .94, -Ln * .06, .04, dark); rod(.2, .68, -Ln * .06, .2, .94, -Ln * .06, .04, dark);
+    rod(-.2, .94, -Ln * .06, -.05, .98, Ln * .1, .04, dark); rod(.2, .94, -Ln * .06, .05, .98, Ln * .1, .04, dark);
+    rod(-.05, .98, Ln * .1, .05, .98, Ln * .1, .05, dark);
+    // airbox / engine cover down to the tail
+    B(RB(.3, .46, Ln * .28, .12), 0, .8, -Ln * .21, paint); M(.22, .2, .05, 0, .88, -Ln * .075, 0x050607);
+    B(RB(.34, .3, Ln * .3, .12, .3), 0, .52, -Ln * .36, paint);
+    M(.1, .1, .3, 0, .42, -Ln / 2 - .05, chrome);
+    // front wing: main plane, flap and endplates
+    M(Wd * 1.04, .035, .5, 0, .17, Ln / 2 - .03, stripe); M(Wd * .98, .03, .22, 0, .26, Ln / 2 - .1, paint);
+    for (const sx of [-1, 1]) { M(.04, .22, .6, sx * Wd * .52, .26, Ln / 2 - .05, stripe); rod(sx * .1, .3, Ln * .38, sx * Wd * .42, .2, Ln / 2 - .1, .035, dark); }
+    // rear wing (it is the car's animated aero part)
+    const foil = new T.Group(); foil.position.set(0, .98, -Ln / 2 + .22); body.add(foil);
+    const w1 = new T.Mesh(new T.BoxGeometry(Wd * .94, .04, .34), stripe); w1.castShadow = true; foil.add(w1);
+    const w2 = new T.Mesh(new T.BoxGeometry(Wd * .94, .03, .22), paint); w2.position.set(0, .13, .07); foil.add(w2);
+    for (const sx of [-1, 1]) { const ep = new T.Mesh(new T.BoxGeometry(.04, .34, .5), dark); ep.position.set(sx * Wd * .47, .05, 0); foil.add(ep); }
+    M(.07, .5, .1, 0, .7, -Ln / 2 + .26, dark); M(Wd * .5, .05, .2, 0, .24, -Ln / 2 + .12, dark);
+    extra.aero = foil;
+    M(Wd * .3, .05, .04, 0, .58, -Ln / 2 + .02, tail);
+    // suspension wishbones to every wheel
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const z0 = sz * wzO, yb = .46;
+      for (const dz of [-.2, .2]) { rod(sx * .26, yb, z0 + dz, sx * (wx - .12), .36, z0, .035, dark); }
+      rod(sx * .3, yb + .16, z0, sx * (wx - .12), .5, z0, .03, chrome);
+    }
   } else if (d.shape === 'bug') {
     S(Wd * .55, .43, Ln * .56, 0, .60, 0, paint);
     S(Wd * .48, .34, Ln * .25, 0, .70, Ln * .34, paint);
@@ -218,18 +262,35 @@ export function buildCar(d, col, st, opts = {}) {
     M(Wd * .86, .035, .28, 0, .77, -Ln * .49, paint);
     for (const sx of [-1, 1]) M(.055, .29, .07, sx * Wd * .35, .72, -Ln * .47, 0x303b47);
   } else if (d.shape === 'monster') {
+    // pickup truck on huge wheels: long hood, cab, open bed with roll hoop, bull bar, stacks and a roof light bar
     lift = 1.05;
-    B(RB(Wd * .86, .62, Ln * .86, .2), 0, .58 + lift, 0, paint);
-    B(RB(Wd * .74, .62, Ln * .42, .16, .3), 0, 1.15 + lift, -Ln * .08, glass);
-    B(RB(Wd * .46, .07, Ln * .22, .03), 0, 1.47 + lift, -Ln * .08, paint);
-    M(.3, .02, Ln * .8, 0, .9 + lift, 0, stripe);
-    for (const sx of [-1, 1]) { M(.05, .12, Ln * .7, sx * Wd * .44, .62 + lift, 0, stripe); M(.5, .12, .06, sx * Wd * .26, .7 + lift, Ln * .43, head); }
-    M(Wd * .5, .08, .05, 0, .7 + lift, -Ln * .43, tail);
-    // chassis, shocks & roll bar
-    M(Wd * .3, .25, Ln * .9, 0, .9, 0, dark);
-    for (const sx of [-1, 1]) for (const z of [-.3, .3]) { const s = M(.12, 1.1, .12, sx * Wd * .3, .95, z * Ln, chrome); s.rotation.z = sx * .35; }
-    M(Wd * .7, .08, .08, 0, 1.85 + lift - .4, -Ln * .32, chrome);
-    for (let k = 0; k < 4; k++) M(.18, .18, .18, (k - 1.5) * .35, 1.6 + lift - .35, Ln * .1, 0xfff4b0, 0xffe680);
+    const Y = lift;
+    M(Wd * .3, .25, Ln * .9, 0, .9, 0, dark);                                        // chassis rail
+    B(RB(Wd * .8, .42, Ln * .94, .12), 0, .62 + Y, 0, paint);                         // lower body
+    B(RB(Wd * .76, .3, Ln * .36, .1), 0, 1.0 + Y, Ln * .3, paint);                    // hood
+    M(Wd * .5, .08, Ln * .16, 0, 1.17 + Y, Ln * .31, dark);                           // hood scoop
+    B(RB(Wd * .74, .62, Ln * .34, .14), 0, 1.22 + Y, -Ln * .04, paint);               // cab
+    B(RB(Wd * .72, .4, Ln * .22, .1, .25), 0, 1.3 + Y, Ln * .055, glass);            // windscreen
+    B(RB(Wd * .72, .34, Ln * .15, .08), 0, 1.3 + Y, -Ln * .2, glass);                 // rear window
+    for (const sx of [-1, 1]) B(RB(.06, .34, Ln * .24, .03), sx * Wd * .375, 1.28 + Y, -Ln * .05, glass); // side windows
+    B(RB(Wd * .46, .08, Ln * .2, .03), 0, 1.58 + Y, -Ln * .05, paint);                // roof panel
+    M(Wd * .7, .06, Ln * .26, 0, .98 + Y, -Ln * .3, 0x0a0b0d);                        // bed floor
+    for (const sx of [-1, 1]) B(RB(.08, .3, Ln * .3, .03), sx * Wd * .39, 1.1 + Y, -Ln * .3, paint);
+    B(RB(Wd * .78, .3, .08, .03), 0, 1.1 + Y, -Ln * .46, paint);                      // tailgate
+    M(.3, .02, Ln * .8, 0, 1.0 + Y, 0, stripe);                                         // racing stripe
+    for (const sx of [-1, 1]) { M(.05, .1, Ln * .8, sx * Wd * .405, .74 + Y, 0, stripe); M(.4, .13, .06, sx * Wd * .27, .98 + Y, Ln * .485, head); M(.05, .14, .06, sx * Wd * .33, .8 + Y, -Ln * .475, tail); }
+    // grille, bull bar and bumpers
+    M(Wd * .5, .26, .05, 0, .8 + Y, Ln * .475, 0x0b0d10);
+    for (const x of [-.4, 0, .4]) B(new T.CylinderGeometry(.045, .045, .5, 10), x, .78 + Y, Ln * .52, chrome);
+    M(Wd * .72, .05, .05, 0, 1.0 + Y, Ln * .52, chrome); M(Wd * .72, .05, .05, 0, .6 + Y, Ln * .52, chrome);
+    M(Wd * .82, .16, .14, 0, .48 + Y, -Ln * .485, dark);
+    // roll hoop over the bed, exhaust stacks, roof light bar
+    for (const sx of [-1, 1]) { M(.06, .6, .06, sx * Wd * .34, 1.5 + Y, -Ln * .2, chrome); B(new T.CylinderGeometry(.06, .06, .8, 12), sx * Wd * .43, 1.5 + Y, -Ln * .17, chrome); }
+    M(Wd * .72, .06, .06, 0, 1.8 + Y, -Ln * .2, chrome);
+    for (let k = 0; k < 5; k++) M(.2, .13, .1, (k - 2) * .27, 1.72 + Y, Ln * .04, 0xfff4b0, 0xffe680);
+    // lifted axles, shocks and links
+    for (const sx of [-1, 1]) for (const z of [-.32, .32]) { const s = M(.12, 1.1, .12, sx * Wd * .3, .95, z * Ln, chrome); s.rotation.z = sx * .35; }
+    for (const z of [-.32, .32]) M(Wd * 1.16, .16, .22, 0, .95, z * Ln, dark);
   } else {
     // realistic body: extruded side silhouette with wheel-arch cut-outs, plan-view taper and tumblehome
     const sp = SPECS[d.id] || SPECS.gt, L2 = Ln / 2, wz = (sp.wb ?? .64) * L2, ar = sp.wr + .07, wyy = sp.wr;
@@ -308,7 +369,7 @@ export function buildCar(d, col, st, opts = {}) {
       const rz0 = (cp[r0][0] + cp[r1][0]) / 2 * L2; n.position.set(0, roofY + .025, rz0); body.add(n);
     }
   }
-  if (d.wing) {
+  if (d.wing && !d.open) {
     const deck = profileY ? profY(profileY.body, -.9) : 1, wy = deck + (d.open ? .3 : .2), wz2 = -Ln / 2 + .28;
     const foil = new T.Group(); foil.position.set(0, wy, wz2); body.add(foil);
     const wingM = new T.Mesh(new T.BoxGeometry(Wd * .96, .05, .42), stripe); wingM.castShadow = true; foil.add(wingM);

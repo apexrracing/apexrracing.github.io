@@ -218,7 +218,8 @@ function ownerSlot(base, tier) {
 // apply a verified code. Each code works once per account (a progress reset frees it again).
 export function redeem(id) {
   // unlimited: ₵5,000 every time, into the progress being played
-  if (id === 'cash5000') { data.credits = (data.credits || 0) + 5000; saveNow(); return { ok: true, title: '₵5,000 ADDED', msg: 'Credits added to your account' }; }
+  const cash = { cash5000: 5000, cash10000: 10000, cash20000: 20000 }[id];
+  if (cash) { data.credits = (data.credits || 0) + cash; saveNow(); return { ok: true, title: '₵' + cash.toLocaleString('en-US') + ' ADDED', msg: 'Credits added to your account' }; }
   if (data.codes[id]) return { ok: false, msg: 'This code was already used on this account.' };
   if (id === 'premium') {
     const s = data.mode === 'owner' && data.slot ? data.slot : data; // the normal player's progress

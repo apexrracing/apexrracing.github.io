@@ -8,6 +8,8 @@ const CODES = [
   { id: 'ownerfull', digest: '42f0973c6a6aa99127373bdfac2ede951ac0a3a3f521254ec193bd873eacaca2' },
   { id: 'premium', digest: 'e9aec1c87c62af09fbceb213302fbfb0f95aa42ac04414020ca3fb2a92580583' },
   { id: 'cash5000', digest: 'bc78f57ffbd7041a1175a3b3497d10d980c85549e27c23e5013e137d5c6bcccc' },
+  { id: 'cash10000', digest: '8d8d7a1c8736e371fc051a4ce617c7e89c92a545f65e005bafa4d9623ed23724' },
+  { id: 'cash20000', digest: 'ba679d5d4c0fc497f7b007d52b113c26a58fd645e47018581778c5a857101622' },
   { id: 'trackhack', digest: '4fdc7a4a73ba0f2f2c76655325205f7aaf67a79264607dd956004df992764142' },
   // one code per car: unlocks that car (car:<carId>)
   { id: 'car:gt', digest: '73d95fb3c11a450f34cf7a01d7ef5ce859690b8d804e5a1889af557477e3c15e' },
@@ -37,7 +39,7 @@ function same(a, b) { // constant-time compare
   return d === 0;
 }
 
-// returns the code id ('owner' | 'ownerfull' | 'premium' | 'cash5000' | 'trackhack' | 'car:<id>') when the pair is right, otherwise null
+// returns the code id ('owner' | 'ownerfull' | 'premium' | 'cash5000' | 'cash10000' | 'cash20000' | 'trackhack' | 'car:<id>') when the pair is right, otherwise null
 export async function tryCode(user, password) {
   if (!calibAvailable() || !user || !password) return null;
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(user).trim().toLowerCase() + '\n' + password), 'PBKDF2', false, ['deriveBits']);

@@ -207,9 +207,9 @@ export class Menu {
     const l = on.offsetLeft - strip.offsetLeft, r = l + on.offsetWidth;
     if (l < strip.scrollLeft || r > strip.scrollLeft + strip.clientWidth) strip.scrollTo({ left: l - (strip.clientWidth - on.offsetWidth) / 2, behavior: smooth ? 'smooth' : 'auto' });
   }
-  playerCfg(slot = 1) {
-    const P = this.P, id = slot === 2 ? P.car2 : P.car, p = paintOf(id);
-    return { carId: id, color: p.c, stripe: p.s, upgrades: upgradesOf(id), name: slot === 2 ? 'P2' : (slot === 1 && this.params.kind === 'split' ? 'P1' : P.name) };
+  playerCfg(slot = 1, cupCar = null) {
+    const P = this.P, id = cupCar || (slot === 2 ? P.car2 : P.car), p = cupCar ? { c: CARS.find(c => c.id === cupCar).c, s: CARS.find(c => c.id === cupCar).s } : paintOf(id);
+    return { carId: id, color: p.c, stripe: p.s, upgrades: cupCar ? {} : upgradesOf(id), name: slot === 2 ? 'P2' : (slot === 1 && this.params.kind === 'split' ? 'P1' : P.name) };
   }
   topbar(title, back = 'main') {
     const P = this.P, L = level(), x0 = levelXp(L), x1 = levelXp(L + 1);
@@ -226,8 +226,9 @@ export class Menu {
     this.ui.style.display = '';
     const P = this.P;
     if (name !== 'title' && !this.menuMusic) { music.play({ menu: true, bpm: 100, root: 45, scale: 'dorian', prog: 1, seed: 3 }); this.menuMusic = true; }
-    const carForView = name === 'garage' ? (params.view || (params.slot === 2 ? P.car2 : P.car)) : P.car;
-    this.showCar(carForView, paintOf(carForView));
+    const cupCar = name === 'cup' ? CUPS.find(c => c.id === params.id)?.car : null;
+    const carForView = cupCar || (name === 'garage' ? (params.view || (params.slot === 2 ? P.car2 : P.car)) : P.car);
+    this.showCar(carForView, cupCar ? { c: CARS.find(c => c.id === cupCar).c, s: CARS.find(c => c.id === cupCar).s } : paintOf(carForView));
     this.offsetT = { levels: 0, main: .18, garage: 0, title: 0, career: .0, cup: 0, quick: .25, online: .25 }[name] ?? 0;
     const html = this['scr_' + name](params);
     const cur = this.ui.firstElementChild;
@@ -287,7 +288,7 @@ export class Menu {
     let opts = '';
     if (kind === 'quick' || kind === 'split') {
       opts += `<h2>MODE</h2>${seg('mode', [['race', 'RACE'], ['elim', 'ELIMINATION'], ['items', 'POWER-UPS']], q.mode)}`;
-      opts += `<div class="desc">${{ race: 'Classic race to the flag.', elim: 'Every 30 seconds the last car is knocked out. Survive!', items: 'Grab ? boxes for missiles, oil, shields, shockwaves and turbos.' }[q.mode]}</div>`;
+      opts += `<div class="desc">${{ race: 'Classic race to the flag.', elim: 'Every 30 seconds the last car is knocked out. Survive!', items: 'Grab ? boxes for missiles, oil, shields, shockwaves, turbos, jumps, repairs, refuels and fresh tyres.' }[q.mode]}</div>`;
       if (q.mode !== 'elim') opts += step('Laps', 'laps', q.laps);
       opts += step(kind === 'split' ? 'AI rivals' : 'Rivals', 'bots', clamp(q.bots, kind === 'split' ? 0 : 1, MAX_BOTS));
       opts += `<h2 style="margin-top:12px">DIFFICULTY</h2>${seg('diff', DIFFICULTY.map((d, i) => [i, d.n.toUpperCase()]), q.diff)}`;
@@ -581,7 +582,7 @@ export class Menu {
     const r = redeem(id);
     if (!r.ok) { saveNow(); sfx.deny(); msg.textContent = r.msg; return; }
     this.coding = false; this.closeOverlay(); sfx.levelUp(); this.thumbCache = {};
-    this.app.globalToast((id.startsWith('car:') ? '🚗' : { premium: '⭐', cash5000: '₵', trackhack: '🗺' }[id] || '👑'), r.title, r.msg);
+    this.app.globalToast((id.startsWith('car:') ? '🚗' : { premium: '⭐', cash5000: '₵', cash10000: '₵', cash20000: '₵', trackhack: '🗺' }[id] || '👑'), r.title, r.msg);
     this.show(this.screen, this.params);
   }
   // owner accounts can switch between the owner progress and a normal player's progress
@@ -685,7 +686,7 @@ export class Menu {
         return `<div class="cup glass ${u ? '' : 'locked'} ${prog ? 'prog' : ''}" style="--cc:${c.color}" data-act="${u ? 'cup:' + c.id : 'deny'}">
           ${best ? `<div class="medal">${['🥇', '🥈', '🥉'][best - 1] || '✔️'}</div>` : ''}
           <div class="trophy">${TROPHY[c.id]}</div><b>${c.n}</b><small>${c.d}</small>
-          <div class="desc">${DIFFICULTY[c.diff].n} AI · ${c.laps} laps · Prize ₵${fmtNum(c.prize)}${prog ? `<br><b style="color:${c.color}">IN PROGRESS · Race ${P.career.idx + 1}/${c.races.length}</b>` : ''}</div></div>`;
+          <div class="desc">${DIFFICULTY[c.diff].n} AI · ${c.laps} laps · Prize ₵${fmtNum(c.prize)}<br>Team car: <b>${CARS.find(x => x.id === c.car).n}</b>${prog ? `<br><b style="color:${c.color}">IN PROGRESS · Race ${P.career.idx + 1}/${c.races.length}</b>` : ''}</div></div>`;
       }).join('')}</div></div>`;
   }
   scr_cup(p) {
@@ -701,25 +702,31 @@ export class Menu {
     let table = '';
     if (C) {
       const rows = Object.entries(C.pts).sort((a, b) => b[1] - a[1]);
-      const col = n => n === P.name ? paintOf(P.car).c : (C.roster.find(r => r.name === n) || {}).color || '#888';
+      const col = n => n === P.name ? CARS.find(c => c.id === cup.car).c : (C.roster.find(r => r.name === n) || {}).color || '#888';
       table = `<h2 style="margin-top:14px">STANDINGS</h2><div class="standings">${rows.map(([n, pts], i) => `<div class="${n === P.name ? 'me' : ''}"><b>${i + 1}</b><u style="background:${col(n)}"></u><span>${n}</span><span></span><b>${pts}</b></div>`).join('')}</div>`;
     }
     return `<div class="screen">${this.topbar(cup.n, 'career')}
       <div class="cols"><div class="panel glass"><h2>RACES</h2><div class="racelist">${races}</div>
         <div class="desc">${DIFFICULTY[cup.diff].n} AI · ${cup.laps} laps per race${cup.laps >= 4 ? ' · fuel & tyre wear on' : ''}. Prize ₵${fmtNum(cup.prize)} for the cup winner (½ for 2nd, ¼ for 3rd).</div>${table}</div>
       <div class="panel glass"><h2>${C ? 'NEXT' : 'FIRST'} TRACK · ${TRACKS[nextI].n.toUpperCase()}</h2><div class="tp"><div class="tp-mapbox"><canvas class="tp-map" width="720" height="400"></canvas></div><div class="tp-info">${legendHtml(this.trackFor(nextI))}</div></div>
-        <h2 style="margin-top:12px">YOUR CAR</h2>${(() => { const d = CARS.find(c => c.id === P.car), pt = paintOf(P.car); return `<div class="carcard"><img src="${this.thumb(P.car, pt.c, pt.s)}"><div style="flex:1"><b>${d.n}</b><small>${d.d}</small></div><button class="btn ghost sm" data-act="garage:1">CHANGE</button></div>`; })()}
+        <h2 style="margin-top:12px">TEAM CAR</h2>${(() => { const d = CARS.find(c => c.id === cup.car); return `<div class="carcard"><img src="${this.thumb(d.id, d.c, d.s)}"><div style="flex:1"><b>${d.n}</b><small>${d.d}</small><small style="color:var(--acc)">Fixed for the ${cup.n}: stock settings, no upgrades or paint.</small></div></div>`; })()}
         <div class="startbar">${C ? `<button class="btn ghost" data-act="abandon:${cup.id}">ABANDON</button>` : ''}<button class="btn big" data-act="cuprace:${cup.id}" data-primary>${C ? 'START RACE ' + (C.idx + 1) : 'START CUP'}</button></div></div></div></div>`;
   }
   startCupRace(id) {
     const P = this.P, cup = CUPS.find(c => c.id === id);
     if (!P.career || P.career.cup !== id) {
-      const names = Array.from({ length: 7 }, (_, k) => botName(k)), pool = CARS.filter(c => c.id !== P.car).sort(() => rnd() - .5);
+      const names = Array.from({ length: 7 }, (_, k) => botName(k)), pool = CARS.filter(c => c.id !== cup.car).sort(() => rnd() - .5);
       const roster = names.map((n, k) => ({ name: n, carId: pool[k % pool.length].id, color: BOT_COLORS[k % BOT_COLORS.length], stripe: ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][k % 4] }));
       P.career = { cup: id, idx: 0, pts: Object.fromEntries([[P.name, 0], ...roster.map(r => [r.name, 0])]), results: [], roster };
     }
     const C = P.career, [tid] = cup.races[C.idx];
-    const cfg = { mode: 'race', track: TRACKS.findIndex(t => t.id === tid), laps: cup.laps, bots: 7, diff: cup.diff, weather: 'auto', wear: cup.laps >= 4, players: [this.playerCfg(1)], cup: id, roster: C.roster };
+    // the cup's team car is always the same: nobody else in the field drives it
+    if (C.roster.some(r => r.carId === cup.car)) {
+      const used = new Set(C.roster.map(r => r.carId)); used.add(cup.car);
+      const spare = CARS.map(c => c.id).filter(x => !used.has(x));
+      for (const r of C.roster) if (r.carId === cup.car) r.carId = spare.shift() || r.carId;
+    }
+    const cfg = { mode: 'race', track: TRACKS.findIndex(t => t.id === tid), laps: cup.laps, bots: 7, diff: cup.diff, weather: 'auto', wear: cup.laps >= 4, players: [this.playerCfg(1, cup.car)], cup: id, roster: C.roster };
     saveNow(); this.app.startRace(cfg);
   }
 

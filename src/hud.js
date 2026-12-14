@@ -205,10 +205,12 @@ export class HUD {
     // pit messages
     let pm = '';
     if (c.inBox && !c.finished && c.dead <= 0) {
-      const lo = Math.min(c.hp / PHYS.MAX_HP * 100, r.wear ? c.fuel : 100, r.wear ? c.tire : 100);
-      pm = lo < 99.5 ? `<b>PIT BOX · SERVICE</b><div class="pbar"><i style="width:${lo.toFixed(0)}%"></i></div><small>${r.wear ? 'Repairs · fuel · tyres · +¼ nitro' : 'Repairs · +¼ nitro'}</small>` : `<b>SERVICE COMPLETE</b><small>Full hull${r.wear ? ', fuel and tyres' : ''} · +¼ nitro</small>`;
+      // the pit goal is fixed when the car stops in the box (c.pitGoal / c.pitProg, set by the race)
+      const G = c.pitGoal, lo = G ? c.pitProg * 100 : 0, tyres = G && r.wear && G.tire > G.from.tire;
+      pm = lo < 99.5 ? `<b>PIT BOX · SERVICE</b><div class="pbar"><i style="width:${lo.toFixed(0)}%"></i></div><small>${r.wear ? `Fuel to full · hull repaired · tyres only if under ${PHYS.TYRE_PIT_BELOW}% · +¼ nitro` : 'Hull repaired · +¼ nitro'}</small>`
+        : `<b>SERVICE COMPLETE</b><small>${r.wear ? (tyres ? 'New tyres · ' : 'Tyres kept · ') + 'full tank · ' : ''}hull repaired · +¼ nitro</small>`;
     } else if (r.wear && !c.finished && c.dead <= 0) {
-      const w = []; if (c.fuel < 20) w.push('LOW FUEL'); if (c.tire < 30) w.push('WORN TYRES'); if (c.hp < 25) w.push('HEAVY DAMAGE');
+      const w = []; if (c.fuel < 20) w.push('LOW FUEL'); if (c.tire < PHYS.TYRE_GRIP_BELOW) w.push('WORN TYRES'); if (c.hp < 25) w.push('HEAVY DAMAGE');
       if (w.length) pm = `<b>${w.join(' · ')}</b><small>Pit lane is on the right, just after the start line</small>`;
     }
     this.set('pit', e.pit, pm); e.pit.style.display = pm ? '' : 'none';

@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { CARS, TRACKS, THEMES, DIFFICULTY, BOT_COLORS, PHYS, MAX_BOTS, botName } from './config.js';
+import { CARS, TRACKS, THEMES, DIFFICULTY, BOT_COLORS, PHYS, MAX_BOTS, botName, fuelRangeFor } from './config.js';
 import { buildTrack } from './track.js';
 import { buildWorld } from './world.js';
 import { Car, collideCars } from './vehicle.js';
@@ -94,7 +94,8 @@ export class Race {
     const th = THEMES[def.theme];
     const dust = th.gravel ? [.62, .5, .36] : def.theme === 'arctic' ? [.95, .97, 1] : def.theme === 'canyon' ? [.8, .55, .38] : [.8, .8, .78];
     this.fx = new FX(this.scene, { quality: settings.quality, dust });
-    this.env = { track: this.track, started: false, gripMul: this.world.gripMul, wear: this.wear, wearRate: Math.max(1, 3 / Math.max(1, this.laps === Infinity ? 3 : this.laps)) * .8, lifeFactor: 1.4, assist: settings.assist };
+    // wearRate 1.4: roughly 15% of the tyres per lap, so they drop under 30% after about 4 laps
+    this.env = { track: this.track, started: false, gripMul: this.world.gripMul, wear: this.wear, wearRate: Math.max(1, 3 / Math.max(1, this.laps === Infinity ? 3 : this.laps)) * 1.4, fuelRange: fuelRangeFor(this.track.L), lifeFactor: 1.4, assist: settings.assist };
     if (this.mode === 'tutorial') { this.env.noDamage = true; this.tut = { k: 0, t: 0, steerT: 0, nitroT: 0, turbo: false, html: '' }; }
 
     // cars
@@ -441,15 +442,21 @@ export class Race {
       const facing = Math.cos(c.h - this.track.hd[c.li]) * (c.vf >= 0 ? 1 : -1);
       if (this.started && facing < -.2 && c.sp > 3) c.wrongT = (c.wrongT || 0) + dt; else c.wrongT = Math.max(0, (c.wrongT || 0) - dt * 2);
       c.wrongWay = c.wrongT > 1.2;
-      // pit service
-      // pit boxes (every mode): hull, fuel and tyres are brought back to full, plus a quarter of nitro per stop
+      // pit boxes (every mode): the hull is repaired and the tank filled; tyres are only changed when they are
+      // under PHYS.TYRE_PIT_BELOW %; plus a quarter of nitro per stop. The targets are fixed when the car stops in the box.
       if (c.inBox && !c.finished && c.dead <= 0 && c.sp < PHYS.PIT_BOX_SPEED + 2) {
-        const was = c.hp < PHYS.MAX_HP - .5 || c.fuel < 99.5 || c.tire < 99.5;
-        c.fuel = Math.min(100, c.fuel + dt * 60); c.tire = Math.min(100, c.tire + dt * 60); c.hp = Math.min(PHYS.MAX_HP, c.hp + dt * 60);
-        if (c.fuel >= 100) c.fuelOut = null;
+        if (!c.pitGoal) {
+          const from = { hp: c.hp, fuel: c.fuel, tire: c.tire };
+          c.pitGoal = { from, hp: PHYS.MAX_HP, fuel: this.wear ? 100 : c.fuel, tire: this.wear && c.tire < PHYS.TYRE_PIT_BELOW ? 100 : c.tire, done: false };
+        }
+        const G = c.pitGoal, step = dt * 60;
+        c.fuel = Math.min(G.fuel, c.fuel + step); c.tire = Math.min(G.tire, c.tire + step); c.hp = Math.min(G.hp, c.hp + step);
+        if (c.fuel > 0) c.fuelOut = null;
+        const part = k => G[k] - G.from[k] < .5 ? 1 : (c[k] - G.from[k]) / (G[k] - G.from[k]);
+        c.pitProg = Math.min(part('hp'), part('fuel'), part('tire'));
         if (!c.pitNitro) { c.pitNitro = true; c.nitro = Math.min(1, (c.nitro || 0) + .25); }
-        if (was && c.hp >= PHYS.MAX_HP && c.fuel >= 100 && c.tire >= 100 && c.player >= 0) { this.notify(c, 'SERVICE COMPLETE · GO!', 'good'); sfx.boost?.(1); }
-      } else if (!c.inPit && this.track.pitBlend[c.li] === 0) c.pitNitro = false;
+        if (!G.done && c.pitProg >= 1) { G.done = true; if (c.player >= 0) { this.notify(c, 'SERVICE COMPLETE · GO!', 'good'); sfx.boost?.(1); } }
+      } else if (!c.inPit && this.track.pitBlend[c.li] === 0) { c.pitNitro = false; c.pitGoal = null; }
       // slipstream: a car 4-26 m ahead in our wake
       c.drafting = false;
       if (this.started && c.sp > 25) {
