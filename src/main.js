@@ -163,7 +163,7 @@ function onRaceEnd(res) {
     const racing = res.mode === 'race' || res.mode === 'items' || res.mode === 'elim';
     if (racing && me.pos === 1) {
       app.achieve('first_win');
-      if (TRACKS[cfg.track]?.gp) app.achieve('moonshot'); // 'Grand Prix Winner' (the id is kept from the old Lunar Base achievement)
+      if (TRACKS[cfg.track]?.id === 'moon') app.achieve('moonshot');
       if (me.dmg < 5) app.achieve('flawless');
       if (me.lastAfterLap1) app.achieve('comeback');
       if (cfg.diff === 3) app.achieve('insane_win');

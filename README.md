@@ -1,6 +1,6 @@
 # Apex Racing
 
-An arcade racer for the browser, built with three.js and Vite. It has 13 tracks: eight invented ones with bridges, jumps, big elevation changes and route splits, and five real Grand Prix circuits (Monza, Spa-Francorchamps, Suzuka, Silverstone, Monaco). You can race solo or two-player split-screen.
+An arcade racer for the browser, built with three.js and Vite. It has 18 tracks: thirteen invented ones with bridges, jumps, big elevation changes and route splits, and, at the end of the list in gold, five real Grand Prix circuits (Monza, Spa-Francorchamps, Suzuka, Silverstone, Monaco). You can race solo or two-player split-screen.
 
 ## Play
 
@@ -66,9 +66,9 @@ The soundtrack was made by Noah (`public/music/menu.mp3` for the menus, `public/
 
 ## Tracks
 
-Every route split is a real choice. One side might have a jump, boost pads, a drift zone or a gravel shortcut, and the other side something different. Both sides take about the same time if you drive them well. Crossing layouts such as Neon City and Suzuka pass over themselves on bridges.
+Every route split is a real choice. One side might have a jump, boost pads, a drift zone or a gravel shortcut, and the other side something different. Both sides take about the same time if you drive them well. Crossing layouts such as Sky Highway, Triple Knot and Suzuka pass over themselves on bridges.
 
-The five **Grand Prix circuits** open when you finish in the top three of the Expert Cup. Their layouts come from OpenStreetMap data (via [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT; © OpenStreetMap contributors, ODbL) and their heights from the Copernicus 90 m terrain model (through open-meteo.com). They are shortened, widened and smoothed for an arcade car by `tools/make-gp-tracks.mjs`, which writes `src/gpTracks.js`. Suzuka keeps its figure-eight crossover. A Grand Prix win earns the Grand Prix Winner badge.
+The five **Grand Prix circuits** open when you finish in the top three of the Expert Cup. Their layouts come from OpenStreetMap data (via [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT; © OpenStreetMap contributors, ODbL) and their heights from the Copernicus 90 m terrain model (through open-meteo.com). They are shortened, widened and smoothed for an arcade car by `tools/make-gp-tracks.mjs`, which writes `src/gpTracks.js`. Suzuka keeps its figure-eight crossover.
 
 ## Project layout
 

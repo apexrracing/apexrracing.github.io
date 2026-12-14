@@ -316,14 +316,14 @@ export class Menu {
     const stat = (v, l) => `<div><b>${v}</b><small>${l}</small></div>`;
     const preview = `<div class="tp ${open ? '' : 'locked'}"><div class="tp-mapbox"><canvas class="tp-map" width="720" height="400"></canvas>
         <div class="tp-badges">${kind === 'drift' ? bestDrift ? `<span>BEST LAP <b>${fmtNum(bestDrift)}</b></span>` : '' : best ? `<span>RECORD <b>${fmtTime(best)}</b></span>` : ''}${open ? '' : `<span class="lk">🔒 Top 3 in the ${CUPS.find(c => c.id === tr.lock).n}</span>`}</div></div>
-      <div class="tp-info"><div class="tp-name"><small>${THEMES[tr.theme].space ? 'SPACE' : tr.theme.toUpperCase()}${tr.gravity ? ' · LOW GRAVITY' : ''}</small><b>${tr.n}</b></div>
+      <div class="tp-info"><div class="tp-name ${tr.gp ? 'gp' : ''}"><small>${tr.gp ? '★ GRAND PRIX CIRCUIT' : THEMES[tr.theme].space ? 'SPACE' : tr.theme.toUpperCase()}${tr.gravity ? ' · LOW GRAVITY' : ''}</small><b>${tr.n}</b></div>
         <div class="tp-desc">${tr.d}</div>
         <div class="tp-stats">${stat(st.km.toFixed(2), 'KM')}${stat(Math.round(st.rise) + 'm', 'ELEVATION')}${stat(st.splits, 'SPLITS')}${stat(st.jumps, 'JUMPS')}${stat(st.bridges, 'BRIDGES')}</div>
         ${legendHtml(Tk)}
         </div></div>`;
     return `<div class="screen setup">${this.topbar(titles[kind])}
       <div class="cols">
-        <div class="panel glass trackpanel"><h2>TRACK</h2>${preview}<div class="tstrip"><button class="tarr" data-act="tscroll:-1" aria-label="Previous tracks">‹</button><div class="tracks">${TRACKS.map((t, i) => { const op = trackOpen(t); return `<button class="tc ${i === q.track ? 'on' : ''} ${op ? '' : 'locked'}" data-act="track:${i}"><canvas data-i="${i}" width="200" height="120"></canvas>${op ? '' : '<span class="lockv">🔒</span>'}<b>${t.n}</b></button>`; }).join('')}</div><button class="tarr" data-act="tscroll:1" aria-label="More tracks">›</button></div></div>
+        <div class="panel glass trackpanel"><h2>TRACK</h2>${preview}<div class="tstrip"><button class="tarr" data-act="tscroll:-1" aria-label="Previous tracks">‹</button><div class="tracks">${TRACKS.map((t, i) => { const op = trackOpen(t); return `<button class="tc ${i === q.track ? 'on' : ''} ${op ? '' : 'locked'} ${t.gp ? 'gp' : ''}" data-act="track:${i}"><canvas data-i="${i}" width="200" height="120"></canvas>${op ? '' : '<span class="lockv">🔒</span>'}<b>${t.gp ? '★ ' : ''}${t.n}</b></button>`; }).join('')}</div><button class="tarr" data-act="tscroll:1" aria-label="More tracks">›</button></div></div>
         <div class="panel glass">${opts}<h2 style="margin-top:14px">CAR</h2>${carCard(1)}${kind === 'split' ? carCard(2) + `<div class="keys">${KEY_HELP.p1}<br>${KEY_HELP.p2}<br>${KEY_HELP.pad}</div>` : ''}
           <div class="startbar">${trackOpen(tr) ? `<button class="btn big" data-act="start:${kind}" data-primary>START</button>` : `<button class="btn big" disabled>🔒 LOCKED</button>`}</div></div>
       </div></div>`;

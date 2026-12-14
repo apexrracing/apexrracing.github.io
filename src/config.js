@@ -73,6 +73,11 @@ export const TRACKS = [
     forks: [{ a: .1, b: .34, L: 24, R: 8, kinds: ['jump', 'drift'], n: 'Cliff Jump' }, { a: .56, b: .76, L: 7, R: 26, kinds: ['rough', 'climb+boost'], n: 'Lighthouse Rise' }]
   },
   {
+    id: 'alpine', n: 'Alpine Ridge', d: 'Mountain pass with 45 m of climbing, a hairpin and a split at the summit.', theme: 'alpine', w: 13, grip: 1, bank: .9, ys: 1.35,
+    pts: [[0, -150, 0], [0, 60, 6], [30, 150, 12], [110, 175, 18], [160, 115, 22], [115, 50, 24], [135, -15, 26], [225, 0, 30], [285, 80, 32], [265, 180, 30], [335, 255, 26], [425, 205, 22], [425, 60, 18], [365, -60, 14], [300, -160, 10], [200, -230, 6], [80, -240, 2]],
+    forks: [{ a: .6, b: .84, L: 9, R: 20, kinds: ['climb+drift', 'jump'], h: 7, n: 'Summit' }]
+  },
+  {
     id: 'forest', n: 'Rally Forest', d: 'Narrow gravel stage through the woods with blind crests and two big jumps.', theme: 'forest', w: 11, grip: .8, bank: .4, jumps: [.3, .72], ys: 1.8,
     pts: [[0, -180, 0], [0, 40, 2], [60, 120, 6], [160, 130, 8], [220, 60, 6], [300, 80, 4], [340, 180, 6], [280, 280, 10], [160, 300, 12], [60, 260, 10], [-60, 300, 8], [-160, 220, 6], [-140, 100, 4], [-200, 0, 3], [-180, -140, 2], [-90, -220, 1]],
     forks: [{ a: .79, b: .96, L: 8, R: 14, kinds: ['rough', 'long+boost'], n: 'Logging Road' }]
@@ -98,9 +103,29 @@ export const TRACKS = [
     forks: [{ a: .6, b: .8, L: 12, R: 18, kinds: ['jump', 'long+boost'], n: 'Ice Ramp' }, { a: .08, b: .22, L: 12, R: 12, kinds: ['drift', 'rough'], n: 'Glacier' }]
   },
   {
+    id: 'jungle', lock: 'pro', n: 'Jungle Temple', d: 'Twisting ruins under the canopy: over the temple or down by the river.', theme: 'jungle', w: 13, grip: 1, bank: .6, jumps: [.47], ys: 1.8,
+    pts: [[0, -220, 0], [0, 40, 2], [40, 160, 5], [140, 200, 8], [230, 150, 10], [250, 40, 8], [330, -10, 6], [420, 40, 8], [460, 160, 12], [400, 280, 14], [260, 320, 12], [120, 300, 9], [-20, 330, 7], [-140, 260, 5], [-150, 120, 4], [-220, 20, 3], [-200, -140, 2], [-110, -240, 1]],
+    forks: [{ a: .31, b: .45, L: 16, R: 14, kinds: ['climb+jump', 'dip+boost'], n: 'Temple Steps' }, { a: .79, b: .9, L: 10, R: 10, kinds: ['boost', 'rough'], n: 'Riverbank' }],
+  },
+  {
+    id: 'moon', lock: 'pro', n: 'Lunar Base', d: 'Low gravity, huge air. Hang on through the craters.', theme: 'moon', w: 15, grip: .95, bank: .5, gravity: .55, jumps: [.3, .62, .86], ys: 1.6,
+    pts: [[0, -250, 0], [0, 50, 0], [60, 170, 4], [180, 200, 6], [260, 120, 3], [340, 160, 6], [420, 80, 8], [400, -60, 5], [300, -120, 3], [340, -240, 6], [240, -330, 4], [100, -330, 2]],
+    forks: [{ a: .09, b: .235, L: 14, R: 14, kinds: ['dip+boost', 'jump'], n: 'Crater Hop' }, { a: .69, b: .84, L: 22, R: 8, kinds: ['climb+jump', 'boost'], n: 'Dome Ridge' }],
+  },
+  {
+    id: 'metro', lock: 'pro', n: 'Sky Highway', d: 'A stacked freeway interchange at dusk: under the flyover, then back over it, 20 m up.', theme: 'metro', w: 16, grip: 1, bank: .6, cross: true, start: [-200, -200],
+    pts: [[-260, -260, 1], [-150, -150, 1], [0, 0, 1], [150, 150, 2], [260, 300, 5], [200, 460, 9], [20, 520, 12], [-160, 470, 14], [-260, 330, 15], [-200, 180, 14.5], [-100, 100, 14], [0, 0, 14], [100, -100, 13], [220, -200, 10], [300, -340, 7], [200, -460, 4], [40, -480, 3], [-120, -440, 2], [-240, -380, 1]],
+    forks: [{ a: .2, b: .34, L: 8, R: 26, kinds: ['drift', 'long+boost'], n: 'Exit Ramp' }, { a: .74, b: .88, L: 16, R: 16, kinds: ['dip+boost', 'climb+jump'], n: 'Toll Plaza' }],
+  },
+  {
     id: 'dunes', lock: 'pro', n: 'Dune Rally', d: 'Sand, crests and blind jumps. Over the dune or through the valley.', theme: 'dunes', w: 13, grip: .86, bank: .4, jumps: [.2, .58], ys: 2.2,
     pts: [[0, -260, 0], [0, 60, 3], [70, 170, 7], [200, 180, 4], [280, 90, 8], [260, -30, 5], [350, -110, 9], [470, -60, 6], [520, 80, 10], [600, 10, 6], [560, -180, 4], [420, -300, 7], [260, -260, 3], [140, -340, 2]],
     forks: [{ a: .07, b: .185, L: 12, R: 16, kinds: ['rough', 'climb+jump'], n: 'Dune Crest' }, { a: .6, b: .72, L: 16, R: 8, kinds: ['jump', 'boost'] }, { a: .875, b: .965, L: 10, R: 10, kinds: ['boost', 'rough'] }],
+  },
+  {
+    id: 'knot', lock: 'pro', n: 'Triple Knot', d: 'A canyon road tied in a knot: three bridges, each lap you go over and under yourself.', theme: 'canyon', w: 14, grip: 1, bank: .8, cross: true,
+    pts: [[0, -118, 8.5], [168, -82, 2.6], [286, 11, 1.2], [322, 126, 5.2], [270, 216, 11.8], [153, 242, 15.8], [13, 186, 14.4], [-102, 59, 8.5], [-155, -104, 2.6], [-133, -253, 1.2], [-52, -342, 5.2], [52, -342, 11.8], [133, -253, 15.8], [155, -104, 14.4], [102, 59, 8.5], [-13, 186, 2.6], [-153, 242, 1.2], [-270, 216, 5.2], [-322, 126, 11.8], [-286, 11, 15.8], [-168, -82, 14.4]],
+    forks: [{ a: .27, b: .4, L: 14, R: 14, kinds: ['boost', 'drift'], n: 'Knot Bend' }, { a: .6, b: .73, L: 16, R: 16, kinds: ['jump', 'dip+rough'], n: 'Deep Cut' }],
   },
   // ── Grand Prix circuits: real layouts and heights, shortened for an arcade race. Open after the Expert Cup. ──
   { id: 'monza', lock: 'expert', gp: 1, n: 'Monza', d: 'The Temple of Speed: flat-out straights, heavy braking into chicanes and the big Parabolica.', theme: 'gpmonza', w: 16, grip: 1, bank: .3, pts: GP_MONZA },
@@ -120,10 +145,10 @@ export const DIFFICULTY = [
 // Every cup has its own team car: stock and fixed, the player cannot pick or upgrade it for the cup.
 export const CUPS = [
   { id: 'rookie', car: 'hatch', n: 'Rookie Cup', d: 'Four friendly races to find your feet.', diff: 0, laps: 3, races: [['sakura', 0], ['coast', 0], ['forest', 0], ['arctic', 0]], prize: 3000, color: '#3fd16a' },
-  { id: 'pro', car: 'gt', n: 'Pro Cup', d: 'Faster rivals, trickier circuits.', diff: 1, laps: 3, races: [['canyon', 0], ['neon', 0], ['volcano', 0], ['forest', 0]], prize: 6000, color: '#2fa8ff', req: 'rookie' },
-  { id: 'expert', car: 'rally', n: 'Expert Cup', d: 'Sand, sea and ice: split routes and big jumps. Finish on the podium to open the Grand Prix circuits.', diff: 1, laps: 3, races: [['dunes', 0], ['coast', 0], ['canyon', 0], ['arctic', 0]], prize: 9000, color: '#ff5fa2', req: 'pro' },
-  { id: 'elite', car: 'muscle', n: 'Elite Cup', d: 'Hard AI, four laps, Grand Prix circuits and city streets. No mercy.', diff: 2, laps: 4, races: [['silverstone'], ['neon'], ['monaco'], ['monza']], prize: 12000, color: '#ffb02e', req: 'expert' },
-  { id: 'legend', car: 'formula', n: 'Legend Cup', d: 'Insane AI over five laps of the five Grand Prix circuits. Only legends finish on top.', diff: 3, laps: 5, races: [['spa'], ['monza'], ['suzuka'], ['monaco'], ['silverstone']], prize: 25000, color: '#c25cff', req: 'elite' },
+  { id: 'pro', car: 'gt', n: 'Pro Cup', d: 'Faster rivals, trickier circuits.', diff: 1, laps: 3, races: [['alpine', 0], ['canyon', 0], ['neon', 0], ['volcano', 0]], prize: 6000, color: '#2fa8ff', req: 'rookie' },
+  { id: 'expert', car: 'rally', n: 'Expert Cup', d: 'Four wild circuits: split routes, big jumps, low gravity.', diff: 1, laps: 3, races: [['jungle', 0], ['dunes', 0], ['metro', 0], ['moon', 0]], prize: 9000, color: '#ff5fa2', req: 'pro' },
+  { id: 'elite', car: 'muscle', n: 'Elite Cup', d: 'Hard AI, four laps, bridges and big air. No mercy.', diff: 2, laps: 4, races: [['coast'], ['knot'], ['alpine'], ['neon']], prize: 12000, color: '#ffb02e', req: 'expert' },
+  { id: 'legend', car: 'formula', n: 'Legend Cup', d: 'Insane AI over five laps. Only legends finish on top.', diff: 3, laps: 5, races: [['canyon'], ['metro'], ['moon'], ['knot'], ['dunes']], prize: 25000, color: '#c25cff', req: 'elite' },
 ];
 
 export const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
@@ -164,7 +189,7 @@ export const ACHIEVEMENTS = [
   { id: 'drift3', n: 'Sideways Master', d: 'Release a level-3 drift boost' },
   { id: 'drift50k', n: 'Drift King', d: 'Score 50,000 in a single drift session' },
   { id: 'air', n: 'Frequent Flyer', d: 'Stay airborne for over 1.2 seconds' },
-  { id: 'moonshot', n: 'Grand Prix Winner', d: 'Win a race on a Grand Prix circuit' },
+  { id: 'moonshot', n: 'Moonshot', d: 'Win a race on Lunar Base' },
   { id: 'cup_expert', n: 'Expert Witness', d: 'Win the Expert Cup' },
   { id: 'shortcut', n: 'Road Less Travelled', d: 'Land a jump on a split route' },
   { id: 'flawless', n: 'Untouchable', d: 'Win a race without taking damage over 5%' },
@@ -185,7 +210,7 @@ export const BADGES = {
   cup_rookie: { t: 'Rookie Champion', i: '🥉', c: '#2fae5a' }, cup_pro: { t: 'Pro Champion', i: '🥈', c: '#2f6bdf' },
   cup_elite: { t: 'Elite Champion', i: '🥇', c: '#8a3ff0' }, cup_legend: { t: 'Living Legend', i: '🏆', c: '#e8a400' },
   drift3: { t: 'Sideways Master', i: '🌀', c: '#13a9cc' }, drift50k: { t: 'Drift King', i: '👑', c: '#e02fb8' },
-  air: { t: 'Frequent Flyer', i: '🛫', c: '#3e9ef0' }, moonshot: { t: 'Grand Prix Winner', i: '🏎️', c: '#5a55d8' },
+  air: { t: 'Frequent Flyer', i: '🛫', c: '#3e9ef0' }, moonshot: { t: 'Moonshot', i: '🌙', c: '#5a55d8' },
   cup_expert: { t: 'Expert Champion', i: '🎖️', c: '#f06a2a' }, shortcut: { t: 'Pathfinder', i: '🧭', c: '#5aa62e' },
   flawless: { t: 'Untouchable', i: '✨', c: '#7d8796' }, comeback: { t: 'Comeback Kid', i: '🔥', c: '#e8401f' },
   missile5: { t: 'Sharpshooter', i: '🚀', c: '#c8202f' }, eliminator: { t: 'Last One Standing', i: '⚔️', c: '#e88a10' },
