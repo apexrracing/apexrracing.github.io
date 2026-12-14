@@ -17,13 +17,13 @@ export const CARS = [
   { id: 'rally', n: 'Rally Legend', d: 'Built for gravel and ice. Keeps its grip where others slide.', c: '#1f4fa8', s: '#ffd23f', pw: 13.2, vt: 64, gr: 1.6, ds: .0025, mass: 1.0, dr: 1.15, len: 4.2, wd: 1.9, wing: 1, h: 1.15, rally: 1, price: 8000, lvl: 6 },
   { id: 'monster', n: 'Monster Truck', d: 'Giant wheels, giant air time. Shrugs off crashes and landings.', c: '#7a2bd8', s: '#8cff3a', pw: 12.8, vt: 62, gr: 1.32, ds: .001, mass: 1.8, dr: 1.2, len: 4.8, wd: 2.5, h: 1.6, shape: 'monster', price: 11000, lvl: 8 },
   { id: 'formula', n: 'Formula Z', d: 'Open-wheel missile. Huge aero grip at speed, twitchy when slow.', c: '#d8262f', s: '#ffffff', pw: 15.2, vt: 74, gr: 1.38, ds: .006, mass: .8, dr: .75, len: 4.4, wd: 1.9, wing: 1, open: 1, price: 15000, lvl: 10 },
-  { id: 'volt', n: 'Volt Roadster', d: 'Electric wedge with instant torque and active aero.', c: '#d52d3b', s: '#f2f2f2', pw: 16.8, vt: 76, gr: 1.5, ds: .0062, mass: 1.05, dr: .9, len: 4.4, wd: 2.02, h: 1.03, wing: 0, shape: 'volt', price: 22000, lvl: 13 },
+  { id: 'volt', n: 'Volt Roadster', d: 'Open-top electric two-seater with instant torque and active aero.', c: '#1f7ae0', s: '#f2f2f2', pw: 16.8, vt: 76, gr: 1.5, ds: .0062, mass: 1.05, dr: .9, len: 4.4, wd: 2.02, h: 1.03, wing: 0, shape: 'volt', price: 22000, lvl: 13 },
   { id: 'hyper', n: 'Hypercar', d: 'Low, wide, brutal. The fastest thing on four wheels.', c: '#f08c2b', s: '#111111', pw: 16.0, vt: 78, gr: 1.46, ds: .005, mass: 1.1, dr: .85, len: 4.6, wd: 2.1, wing: 1, h: .82, price: 30000, lvl: 16 },
   { id: 'kaze', n: 'Kaze Drift', d: 'Turbo coupe set up to slide. Holds a drift forever and fires big boosts.', c: '#f4f4f6', s: '#e0283a', pw: 15.8, vt: 75, gr: 1.44, ds: .0042, mass: 1.0, dr: 1.45, len: 4.4, wd: 1.96, wing: 1, h: .95, price: 38000, lvl: 18 },
-  { id: 'baja', n: 'Baja Raider', d: 'Long-travel desert racer. Fast on any surface and built to fly.', c: '#e8792b', s: '#1d1d1f', pw: 16.6, vt: 76, gr: 1.62, ds: .0038, mass: 1.25, dr: 1.15, len: 4.6, wd: 2.1, wing: 0, h: 1.2, rally: 1, price: 46000, lvl: 22 },
+  { id: 'baja', n: 'Dakar Classic', d: 'Air-cooled seventies coupe with a ducktail and rally-bred suspension. Fast on any surface and built to fly.', c: '#e8792b', s: '#1d1d1f', pw: 16.6, vt: 76, gr: 1.62, ds: .0038, mass: 1.25, dr: 1.15, len: 4.6, wd: 2.1, wing: 0, h: 1.2, rally: 1, price: 46000, lvl: 22 },
   { id: 'proto', n: 'LMP Prototype', d: 'Endurance prototype. Enormous downforce, glued to the road at speed.', c: '#1b2a4a', s: '#35e0c8', pw: 16.8, vt: 80, gr: 1.5, ds: .0072, mass: .95, dr: .8, len: 4.8, wd: 2.06, wing: 1, h: .85, price: 55000, lvl: 26 },
   // reward car: free for every driver who reaches its level
-  { id: 'apex', n: 'Apex One', d: 'The level 30 reward. The quickest car in the game, given only to the best.', c: '#141418', s: '#ff6a1a', pw: 17.8, vt: 82, gr: 1.56, ds: .0068, mass: 1.05, dr: .92, len: 4.7, wd: 2.12, wing: 1, h: .8, price: 0, lvl: 30, reward: 1 },
+  { id: 'apex', n: 'Apex One', d: 'The level 30 reward. A prancing-horse supercar and the quickest car in the game, given only to the best.', c: '#d40a14', s: '#ffd400', pw: 17.8, vt: 82, gr: 1.56, ds: .0068, mass: 1.05, dr: .92, len: 4.7, wd: 2.12, wing: 1, h: .8, price: 0, lvl: 30, reward: 1 },
 ];
 
 // Upgrades: 3 levels each, applied multiplicatively in vehicle.js (aero: Dec 2026)
@@ -148,7 +148,7 @@ export const CUPS = [
   { id: 'pro', car: 'gt', n: 'Pro Cup', d: 'Faster rivals, trickier circuits.', diff: 1, laps: 3, races: [['alpine', 0], ['canyon', 0], ['neon', 0], ['volcano', 0]], prize: 6000, color: '#2fa8ff', req: 'rookie' },
   { id: 'expert', car: 'rally', n: 'Expert Cup', d: 'Four wild circuits: split routes, big jumps, low gravity.', diff: 1, laps: 3, races: [['jungle', 0], ['dunes', 0], ['metro', 0], ['moon', 0]], prize: 9000, color: '#ff5fa2', req: 'pro' },
   { id: 'elite', car: 'muscle', n: 'Elite Cup', d: 'Hard AI, four laps, bridges and big air. No mercy.', diff: 2, laps: 4, races: [['coast'], ['knot'], ['alpine'], ['neon']], prize: 12000, color: '#ffb02e', req: 'expert' },
-  { id: 'legend', car: 'formula', n: 'Legend Cup', d: 'Insane AI over five laps. Only legends finish on top.', diff: 3, laps: 5, races: [['canyon'], ['metro'], ['moon'], ['knot'], ['dunes']], prize: 25000, color: '#c25cff', req: 'elite' },
+  { id: 'legend', car: 'formula', n: 'Legend Cup', d: 'Insane AI over five laps, ending with all five Grand Prix circuits. Only legends finish on top.', diff: 3, laps: 5, races: [['canyon'], ['metro'], ['moon'], ['knot'], ['dunes'], ['monza'], ['spa'], ['suzuka'], ['silverstone'], ['monaco']], prize: 25000, color: '#c25cff', req: 'elite' },
 ];
 
 export const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];

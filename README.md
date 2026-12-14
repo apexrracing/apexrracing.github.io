@@ -38,8 +38,8 @@ The full map never pauses the race: your own car brakes to a stop while it is op
 - **Time Trial**, against your own ghost.
 - **Drift Attack**.
 - **Split Screen**, for two players.
-- **Career**: five cups. Each cup has its own stock team car (Rookie: Hot Hatch, Pro: GT Silver, Expert: Rally Legend, Elite: Muscle V8, Legend: Formula Z). You cannot swap or upgrade it for that cup, and nobody else in the field drives it.
-- **Garage**: fourteen cars, five upgrades per car (engine, tyres, nitro, armour, aero kit) and custom paint.
+- **Career**: five cups. Each cup has its own stock team car (Rookie: Hot Hatch, Pro: GT Silver, Expert: Rally Legend, Elite: Muscle V8, Legend: Formula Z). The Legend Cup is ten races: five invented circuits, then the five Grand Prix circuits. You cannot swap or upgrade it for that cup, and nobody else in the field drives it.
+- **Garage**: fourteen cars, five upgrades per car (engine, tyres, nitro, armour, aero kit) and custom paint. The bodies are procedural; the Hot Hatch, Retro Coupe, Bubble Bug, Volt Roadster, Apex One and Dakar Classic are built from smooth lofted cross-sections (`src/carLofts.js`), the rest from extruded silhouettes.
 - **Online**: private lobbies for up to six players plus up to 8 bots, on every track. The host can remove players.
 
 Races use at most 8 bots (BOT 1 … BOT 8).
@@ -86,6 +86,7 @@ src/
   config.js     cars, tracks, cups, tuning
   gpTracks.js   generated Grand Prix circuit control points
   carModels.js  procedural cars
+  carLofts.js   lofted car bodies (hatch, coupe, bug, roadster, supercar, classic 911)
   items.js      power-up boxes and items
 tools/
   validate-tracks.mjs   checks layouts: overlaps, bridge clearance, corner radii

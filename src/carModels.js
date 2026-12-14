@@ -2,6 +2,7 @@
 // it) while wheels stay planted. Ported & upgraded from the original game.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { LOFT } from './carLofts.js';
 
 const T = THREE;
 const texCache = {};
@@ -170,16 +171,16 @@ export function buildCar(d, col, st, opts = {}) {
     const ge = new T.ExtrudeGeometry(sh, { depth: w - 2 * bt, bevelEnabled: true, bevelSize: bs, bevelThickness: bt, bevelSegments: 3, curveSegments: 10 });
     ge.rotateY(-Math.PI / 2); ge.translate((w - 2 * bt) / 2, 0, 0); return add(new T.Mesh(ge, m));
   };
+  const rod = (x0, y0, z0, x1, y1, z1, th, c) => { // thin bar between two points
+    const m = add(new T.Mesh(BOX, typeof c === 'object' ? c : mat(c)), false), len = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+    m.scale.set(th, th, len); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); m.lookAt(x1 + body.position.x, y1, z1); return m;
+  };
   const extra = {};
   let lift = 0; // body lift (monster truck)
   let profileY = null;
 
   if (d.open) {
     // open-wheel single-seater: monocoque, nose cone, sidepods, airbox, halo, exposed suspension and two wings
-    const rod = (x0, y0, z0, x1, y1, z1, th, c) => {
-      const m = add(new T.Mesh(BOX, typeof c === 'object' ? c : mat(c)), false), len = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
-      m.scale.set(th, th, len); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); m.lookAt(x1 + body.position.x, y1, z1); return m;
-    };
     const wx = Wd / 2 + .02, wzO = .32 * Ln;
     // floor and tub
     B(RB(Wd * .78, .05, Ln * .72, .02), 0, .2, -Ln * .02, dark);
@@ -223,6 +224,9 @@ export function buildCar(d, col, st, opts = {}) {
       for (const dz of [-.2, .2]) { rod(sx * .26, yb, z0 + dz, sx * (wx - .12), .36, z0, .035, dark); }
       rod(sx * .3, yb + .16, z0, sx * (wx - .12), .5, z0, .03, chrome);
     }
+  } else if (LOFT[d.id]) {
+    profileY = LOFT[d.id]({ Wd, Ln, L2: Ln / 2, add, M, B, S, rod, RB, paint, stripe, glass, tail, head, dark, chrome, mat, body, num: opts.number });
+    profileY.custom = true;
   } else if (d.shape === 'bug') {
     S(Wd * .55, .43, Ln * .56, 0, .60, 0, paint);
     S(Wd * .48, .34, Ln * .25, 0, .70, Ln * .34, paint);
@@ -369,14 +373,25 @@ export function buildCar(d, col, st, opts = {}) {
       const rz0 = (cp[r0][0] + cp[r1][0]) / 2 * L2; n.position.set(0, roofY + .025, rz0); body.add(n);
     }
   }
-  if (d.wing && !d.open) {
-    const deck = profileY ? profY(profileY.body, -.9) : 1, wy = deck + (d.open ? .3 : .2), wz2 = -Ln / 2 + .28;
+  if (profileY?.custom && profileY.roof && opts.number != null) { // race number roundel on the roof
+    const n = new T.Mesh(new T.PlaneGeometry(.5, .5).rotateX(-Math.PI / 2).rotateY(Math.PI), new T.MeshBasicMaterial({
+      map: canvasTex('num' + opts.number, 64, 64, x => { x.fillStyle = '#fff'; x.beginPath(); x.arc(32, 32, 30, 0, 7); x.fill(); x.fillStyle = '#111'; x.font = 'bold 34px sans-serif'; x.textAlign = 'center'; x.fillText(opts.number, 32, 44); }),
+    }));
+    n.position.set(0, profileY.roof[0] + .02, profileY.roof[1]); body.add(n);
+  }
+  if (d.wing && !d.open && profileY?.deck) { // a small active spoiler blade on the tail of a lofted body
+    const foil = new T.Group(); foil.position.set(0, profileY.deck[0] + .05, profileY.deck[1]); body.add(foil);
+    const blade = new T.Mesh(new T.BoxGeometry(Wd * .78, .035, .3), stripe); blade.castShadow = true; foil.add(blade);
+    for (const sx of [-1, 1]) { const ep = new T.Mesh(new T.BoxGeometry(.03, .11, .3), dark); ep.position.set(sx * Wd * .39, .03, 0); foil.add(ep); }
+    extra.aero = foil;
+  } else if (d.wing && !d.open) {
+    const deck = profileY?.deck ? profileY.deck[0] : profileY ? profY(profileY.body, -.9) : 1, wy = deck + (d.open ? .3 : .2), wz2 = -Ln / 2 + .28;
     const foil = new T.Group(); foil.position.set(0, wy, wz2); body.add(foil);
     const wingM = new T.Mesh(new T.BoxGeometry(Wd * .96, .05, .42), stripe); wingM.castShadow = true; foil.add(wingM);
     for (const sx of [-1, 1]) { const ep = new T.Mesh(new T.BoxGeometry(.04, .22, .5), dark); ep.position.set(sx * Wd * .48, -.04, 0); foil.add(ep); M(.05, wy - deck, .08, sx * Wd * .28, deck + (wy - deck) / 2, wz2 + .05, dark); }
     extra.aero = foil;
   }
-  if (d.rally) {
+  if (d.rally && !profileY?.custom) {
     const roofY = profileY ? Math.max(...profileY.cab.map(p => p[1])) : 1.3;
     M(.5, .12, .6, 0, roofY + .06, -Ln * .02, dark);
     for (const x of [-.45, -.15, .15, .45]) B(new T.CylinderGeometry(.12, .12, .1, 14).rotateX(Math.PI / 2), x, profY(profileY.body, .85) + .12, Ln * .44, head);
@@ -389,7 +404,7 @@ export function buildCar(d, col, st, opts = {}) {
   const ws = profileY || {};
   const wr = monster ? .95 : ws.wr || .4, ww = monster ? .75 : ws.ww || .38, wy = wr;
   const wzF = profileY ? (profileY.wb ?? .64) * Ln / 2 : .32 * Ln;
-  const rimMat = d.rally ? new T.MeshStandardMaterial({ color: 0xf2f2f2, metalness: .3, roughness: .4 }) : ws.rim === 'dark' ? new T.MeshStandardMaterial({ color: 0x24272c, metalness: .7, roughness: .35 }) : chrome;
+  const rimMat = d.rally && !ws.custom ? new T.MeshStandardMaterial({ color: 0xf2f2f2, metalness: .3, roughness: .4 }) : ws.rim === 'dark' ? new T.MeshStandardMaterial({ color: 0x24272c, metalness: .7, roughness: .35 }) : ws.rim === 'white' ? new T.MeshStandardMaterial({ color: 0xf2f2f2, metalness: .3, roughness: .4 }) : chrome;
   for (const sx of [-1, 1]) for (const zs of [-1, 1]) {
     const pv = new T.Group();
     pv.position.set(sx * (monster ? Wd * .58 : profileY ? Wd / 2 - ww * .42 : Wd / 2 + .02), wy, zs * wzF);
@@ -419,7 +434,7 @@ export function disposeCar(car) {
   car.traverse(o => {
     if (o.isMesh) {
       if (o.geometry !== SPHERE && o.geometry !== BOX && !o.geometry.userData.keep) o.geometry.dispose();
-      const m = o.material; if (m && !m.map && m !== TYRE_M && m !== BARREL_M && m !== DISC_M) m.dispose();
+      for (const m of [].concat(o.material)) if (m && !m.map && m !== TYRE_M && m !== BARREL_M && m !== DISC_M) m.dispose();
     }
   });
 }
