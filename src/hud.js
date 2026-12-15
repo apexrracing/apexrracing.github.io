@@ -54,7 +54,7 @@ export class HUD {
         <div class="dg d-hp"><b></b><small>HULL</small></div><div class="dg d-fu"><b></b><small>FUEL</small></div><div class="dg d-ti"><b></b><small>TYRES</small></div>
         <div class="d-ni"><i></i></div>
       </div>
-      <div class="h-br"><canvas class="h-map" width="220" height="220"></canvas></div>
+      <div class="h-br"><div class="h-mapkm"><small>TO LAP END</small><b>0.00</b><span>km</span></div><canvas class="h-map" width="220" height="220"></canvas></div>
       <div class="h-bigmap"><div class="h-bmtop"><b>TRACK MAP</b><small></small></div><canvas></canvas><div class="h-bmleg"></div></div>`;
     parent.appendChild(el);
     const q = s => el.querySelector(s);
@@ -65,7 +65,7 @@ export class HUD {
       hp: q('.v-hp'), fuel: q('.v-fuel'), tire: q('.v-tire'), fl: q('.h-speedo .fl'), spd: q('.sp b'), unit: q('.sp small'), gear: q('.gear b'),
       nitro: q('.nitro i'), nitroBox: q('.nitro'), drift: q('.h-drift'), driftPips: [...el.querySelectorAll('.h-drift i')], driftTxt: q('.h-drift span'),
       coach: q('.h-coach'), fork: q('.h-fork'), forkTxt: q('.h-fork span'),
-      lines: q('.h-lines'), flash: q('.h-flash'), dmg: q('.h-dmg'), vig: q('.h-vignette'), map: q('.h-map'),
+      lines: q('.h-lines'), flash: q('.h-flash'), dmg: q('.h-dmg'), vig: q('.h-vignette'), map: q('.h-map'), mapkm: q('.h-mapkm b'), mapkmBox: q('.h-mapkm'),
       dash: q('.h-dash'), dSp: q('.d-sp b'), dUnit: q('.d-sp small'), dGear: q('.d-gear b'), dNi: q('.d-ni'), dNiI: q('.d-ni i'), dHp: q('.d-hp'), dFu: q('.d-fu'), dTi: q('.d-ti'),
       big: q('.h-bigmap'), bigCv: q('.h-bigmap canvas'), bigHint: q('.h-bmtop small'), bigLeg: q('.h-bmleg'),
     };
@@ -155,6 +155,11 @@ export class HUD {
     e.lines.style.opacity = clamp((kmh - 180) / 140 + (boosting ? .5 : 0) + (c.drafting ? .25 : 0), 0, 1).toFixed(2);
     e.vig.classList.toggle('boost', boosting);
 
+    {
+      const T = r.track, done = ((c.li + c.lt) * T.step) % T.L, left = c.finished || r.mode === 'tutorial' ? null : (T.L - done) / 1000;
+      const txt = left == null ? '' : left.toFixed(2);
+      if (this.cache.mkm !== txt) { this.cache.mkm = txt; e.mapkm.textContent = txt; e.mapkmBox.style.visibility = left == null ? 'hidden' : ''; }
+    }
     if (this.tick % 3 !== 0 && r.started) { this.drawMap(); return; }
     if (this.mapOpen && (c.finished || c.eliminated) && this.e.bigHint.textContent.startsWith('Your')) this.e.bigHint.textContent = this.e.bigHint.textContent.replace('Your car stops while the map is open · ', '');
 
@@ -181,9 +186,10 @@ export class HUD {
     // leaderboard
     if (e.board.style.display !== 'none') {
       const lead = r.order[0];
+      for (const q of r.order) q.gsp = (q.gsp ?? q.sp) + (q.sp - (q.gsp ?? q.sp)) * .08; // smoothed speed: the gap is metres / average speed = seconds
       const rows = r.order.map((o, k) => {
         let gap = '';
-        if (k > 0 && lead && !lead.finished) { const d = (lead.prog - o.prog) / Math.max(20, lead.sp || 20); gap = o.lap < lead.lap - 1 ? `+${lead.lap - o.lap}L` : '+' + d.toFixed(1); }
+        if (k > 0 && lead && !lead.finished) { const d = (lead.prog - o.prog) / Math.max(25, (lead.gsp + o.gsp) / 2); gap = o.lap < lead.lap - 1 ? `+${lead.lap - o.lap}L` : '+' + d.toFixed(1) + 's'; }
         return `<div class="${o === c ? 'me' : ''}${o.eliminated ? ' out' : ''}${o.dead > 0 ? ' dead' : ''}"><i>${k + 1}</i><u style="background:${o.color}"></u><em>${o.name}</em><s>${o.finished ? '🏁' : gap}</s></div>`;
       }).join('');
       this.set('board', e.board, rows);

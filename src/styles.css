@@ -408,7 +408,11 @@ input[type=range] { accent-color: var(--acc); width: 100%; }
 .h-drift i { width: 30px; height: 7px; background: rgba(255, 255, 255, .2); border-radius: 4px; }
 .h-drift i.l1 { background: #4aa8ff; box-shadow: 0 0 10px #4aa8ff; } .h-drift i.l2 { background: #ff9a2a; box-shadow: 0 0 10px #ff9a2a; } .h-drift i.l3 { background: #d45cff; box-shadow: 0 0 12px #d45cff; }
 .h-drift span { font: 800 17px var(--disp); letter-spacing: 1.5px; margin-left: 6px; text-shadow: 0 2px 6px #000c; }
-.h-br { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); }
+.h-br { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.h-mapkm { display: flex; align-items: baseline; gap: 5px; padding: 3px 11px; border-radius: 999px; background: rgba(6, 9, 18, .72); border: 1px solid rgba(255, 255, 255, .14); font-family: inherit; color: #fff; white-space: nowrap; }
+.h-mapkm small { font-size: 9px; letter-spacing: .14em; opacity: .65; font-weight: 700; }
+.h-mapkm b { font-size: 15px; font-variant-numeric: tabular-nums; font-weight: 800; }
+.h-mapkm span { font-size: 10px; opacity: .7; font-weight: 700; }
 .h-map { display: block; width: clamp(150px, 16vw, 210px); height: auto; aspect-ratio: 1; border-radius: 50%; filter: drop-shadow(0 8px 20px rgba(0, 0, 0, .35)); }
 /* route-split sign & tutorial coach */
 .h-fork { left: 50%; top: 23%; transform: translate(-50%, -12px); display: flex; align-items: center; gap: 10px; padding: 6px 16px 6px 6px; background: rgba(10, 12, 20, .84); border-radius: 4px; opacity: 0; transition: all .3s; }

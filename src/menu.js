@@ -302,7 +302,7 @@ export class Menu {
     const ti = TRACKS.findIndex(t => t.id === ev.track), tr = TRACKS[ti], Tk = this.trackFor(ti, ev.xl), st = trackStats(Tk), car = CARS.find(c => c.id === ev.car);
     const MODE = { race: ['RACE', 'Classic race to the flag'], f1: ['F1', 'No nitro, no drifting, no power-ups, no jump ramps'], items: ['POWER-UPS', 'Pick up missiles, oil, shields, turbos and more'], drift: ['DRIFT ATTACK', 'Chain drifts for the best lap score'] }[ev.mode];
     const WX = { auto: ['TRACK DEFAULT', 'Whatever the track has'], clear: ['CLEAR', 'Dry, full grip'], rain: ['RAIN', 'Wet, 12% less grip'], snow: ['SNOW', 'Slippery'], night: ['NIGHT', 'Dark, use your lights'] }[ev.weather];
-    const DF = [['EASY', 'Relaxed rivals'], ['NORMAL', 'Fair rivals'], ['HARD', 'Fast, aggressive rivals'], ['INSANE', 'Rivals copy the best car on the grid, then go 4-9% faster']][ev.diff];
+    const DF = [['EASY', 'Relaxed rivals in your car'], ['NORMAL', 'Fair rivals, all in the same car as you'], ['HARD', 'Fast, aggressive rivals, all in the same car as you'], ['INSANE', 'Rivals in your car, then 4-9% faster']][ev.diff];
     const tile = (l, v, sub, cls = '') => `<div class="evtile ${cls}"><small>${l}</small><b>${v}</b><span>${sub}</span></div>`;
     const lapsTxt = ev.mode === 'drift' ? ev.laps + ' laps' : ev.laps + (ev.laps === 1 ? ' lap' : ' laps');
     const grid = [

@@ -135,7 +135,7 @@ export class Race {
       this.cars.push(car);
     }
     this.order = [...this.cars];
-    if ((cfg.diff ?? 1) >= 3 && !cfg.skill) this.insaneBots();
+    if (!cfg.skill) this.scaleBots();
     // items
     this.items = cfg.mode === 'items' ? new ItemSystem(this) : null;
     // ghost
@@ -362,19 +362,20 @@ export class Race {
     return (this.time - c.lapStart) - lo / 20;
   }
 
-  // Insane: every rival drives as well as the best car on the grid. Their stats are copied from the strongest human car
-  // (engine, top speed, grip and downforce x1.04-1.09), so the better your car, the harder they are to beat.
-  insaneBots() {
+  // Rivals are scaled to the best car in the room: every bot gets the engine, top speed, grip and downforce of the strongest
+  // human car (upgrades included), so a stock car is never out-driven by a tuned one. Easy / Normal / Hard then differ only in
+  // how well the bots drive (their pace); Insane also gives them a 4-9 % stronger car than the best human one.
+  scaleBots() {
     const hs = this.cars.filter(c => !c.isAI && !c.ghost);
     if (!hs.length) return;
-    const rate = c => c.pw * c.vmax * c.grip * (1 + c.ds * 40);
+    const rate = c => c.pw * c.vmax * c.grip * (1 + c.ds * 40), insane = this.diff.id === 'insane';
     const best = hs.reduce((a, b) => rate(b) > rate(a) ? b : a);
     let k = 0;
     for (const c of this.cars) {
       if (!c.ai) continue;
-      const m = 1.04 + .05 * (k++ === 0 ? 1 : rnd());
+      const m = insane ? 1.04 + .05 * (k++ === 0 ? 1 : rnd()) : 1;
       c.pw = best.pw * m; c.vmax = best.vmax * m; c.grip = best.grip * (1 + (m - 1) * .6); c.ds = best.ds * m;
-      c.nitroPower = Math.max(c.nitroPower, best.nitroPower * 1.1); c.wear = Math.min(c.wear, .7);
+      c.nitroPower = insane ? Math.max(c.nitroPower, best.nitroPower * 1.1) : best.nitroPower; c.wear = insane ? Math.min(c.wear, .7) : best.wear;
       c.ai.rebuild();
     }
   }
