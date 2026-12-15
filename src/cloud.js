@@ -134,6 +134,8 @@ function mergeSlot(a, b, aNewer) {
     for (const [k, v] of Object.entries(u || {})) m[k] = Math.max(m[k] || 0, v || 0);
     o.upgrades[car] = m;
   }
+  o.skinsOwned = [...new Set([...(a.skinsOwned || []), ...(b.skinsOwned || [])])]; o.skinSel = n.skinSel || {};
+  { const ea = a.events || {}, eb = b.events || {}; o.events = { done: { ...(ea.done || {}), ...(eb.done || {}) }, streak: Math.max(ea.streak || 0, eb.streak || 0), last: [ea.last, eb.last].filter(Boolean).sort().pop() || '', tracks: [...new Set([...(ea.tracks || []), ...(eb.tracks || [])])] }; }
   o.paint = n.paint || {}; o.car = n.car; o.car2 = n.car2; o.career = n.career ?? null;
   o.cups = minMap(a.cups, b.cups);
   o.ach = minMap(a.ach, b.ach);
@@ -344,6 +346,7 @@ export function flushLeaderboard(renamed = false) {
     for (const kind of ['laps', 'drift']) {
       const B = BOARDS[kind], better = (a, b) => kind === 'laps' ? a < b : a > b;
       for (const [track, rec] of Object.entries(p[kind] || {})) {
+        if (/-xl$/.test(track)) continue; // XL records stay on this device
         const v = rec && rec[B.f]; if (v == null) continue;
         const key = kind + ':' + track, sent = p.lbSent[key];
         if (sent && !better(v, sent.v) && !(renamed && sent.name !== name)) continue;

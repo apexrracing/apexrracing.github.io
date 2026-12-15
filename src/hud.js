@@ -1,6 +1,6 @@
 // In-race HUD (one per local player viewport).
 import { drawTrack, fitTrack, legendHtml, carArrow } from './mapdraw.js';
-import { ITEMS, PHYS } from './config.js';
+import { ITEMS, PHYS, COMPOUNDS } from './config.js';
 import { clamp, fmtTime, ordinal, fmtNum } from './utils.js';
 
 const ARC = 251.3; // length of the speedo arc path
@@ -33,11 +33,12 @@ export class HUD {
       <div class="h-fork"><i>⑂</i><span></span></div>
       <div class="h-bl">
         <div class="h-item glass"><div class="ic"></div><small>ITEM</small></div>
+        <div class="h-vcol"><div class="h-cmp glass"><span>TYRES</span>${['S', 'M', 'H'].map(k => `<button data-c="${k}" style="--cc:${COMPOUNDS[k].c}" title="${COMPOUNDS[k].n}: ${COMPOUNDS[k].grip > 1 ? 'most grip, wears fast' : COMPOUNDS[k].grip < 1 ? 'least grip, lasts longest' : 'balanced'}">${k}</button>`).join('')}<small></small></div>
         <div class="h-vitals glass">
           <div class="vb v-hp"><span>HULL</span><div class="t"><i></i></div><b></b></div>
           <div class="vb v-fuel"><span>FUEL</span><div class="t"><i></i></div><b></b></div>
           <div class="vb v-tire"><span>TYRES</span><div class="t"><i></i></div><b></b></div>
-        </div>
+        </div></div>
       </div>
       <div class="h-bc">
         <div class="h-drift"><i></i><i></i><i></i><span></span></div>
@@ -76,6 +77,10 @@ export class HUD {
     this.e.dUnit.textContent = this.e.unit.textContent;
     if (!opts.wear) { this.e.fuel.style.display = this.e.tire.style.display = this.e.dFu.style.display = this.e.dTi.style.display = 'none'; }
     if (!opts.items) this.e.item.style.display = 'none';
+    // tyre compounds: the lit one is fitted; click another to have it fitted at the next pit stop
+    this.e.cmp = q('.h-cmp');
+    if (!opts.wear) this.e.cmp.style.display = 'none';
+    this.e.cmp.addEventListener('pointerdown', ev => { const b = ev.target.closest('button[data-c]'); if (!b) return; ev.preventDefault(); ev.stopPropagation(); this.car.nextCompound = b.dataset.c; });
     if (opts.mode === 'f1') { // no nitro and no drift in F1 mode
       this.e.nitroBox.style.display = this.e.dNi.style.display = this.e.drift.style.display = 'none';
     }
@@ -162,8 +167,7 @@ export class HUD {
       this.set('pos', e.posBox, `<small>POSITION</small><div><b>${p}</b><span>/${n}</span></div>`);
     }
     const lapShown = clamp(c.lap, 1, r.laps === Infinity ? 1e9 : r.laps);
-    if (r.mode === 'elim') this.set('lap', e.lapBox, `<small>ELIMINATION IN</small><div><b class="${r.elimT < 6 ? 'hot' : ''}">${Math.ceil(r.elimT)}</b><span>s</span></div>`);
-    else this.set('lap', e.lapBox, `<small>LAP</small><div><b>${Math.max(1, lapShown)}</b>${r.laps === Infinity ? '' : `<span>/${r.laps}</span>`}</div>`);
+    this.set('lap', e.lapBox, `<small>LAP</small><div><b>${Math.max(1, lapShown)}</b>${r.laps === Infinity ? '' : `<span>/${r.laps}</span>`}</div>`);
     const lapT = c.lap > 0 && !c.finished ? r.time - c.lapStart : 0;
     let times = `<div><span>LAP</span><b>${fmtTime(lapT)}</b></div><div><span>LAST</span><b>${fmtTime(c.last)}</b></div><div><span>BEST</span><b>${fmtTime(c.best)}</b></div>`;
     if (r.mode === 'trial' && r.ghostRef) times += `<div><span>RECORD</span><b>${fmtTime(r.ghostRef.t)}</b></div>`;
@@ -195,6 +199,15 @@ export class HUD {
     };
     dg(e.dHp, c.hp / PHYS.MAX_HP * 100, 'hp'); dg(e.dFu, c.fuel, 'fu'); dg(e.dTi, c.tire, 'ti');
     vit(e.hp, c.hp / PHYS.MAX_HP * 100, 'hp'); vit(e.fuel, c.fuel, 'fu'); vit(e.tire, c.tire, 'ti');
+    // tyre compounds
+    if (this.o.wear) {
+      const key = c.compound + c.nextCompound + (c.inBox ? 1 : 0);
+      if (this.cache.cmp !== key) {
+        this.cache.cmp = key;
+        for (const b of e.cmp.querySelectorAll('button')) { b.classList.toggle('on', b.dataset.c === c.compound); b.classList.toggle('sel', b.dataset.c === c.nextCompound && c.nextCompound !== c.compound); }
+        e.cmp.lastElementChild.textContent = c.nextCompound !== c.compound ? 'NEXT STOP: ' + COMPOUNDS[c.nextCompound].n : COMPOUNDS[c.compound].n + ' FITTED';
+      }
+    }
     // item
     if (this.o.items) {
       const ic = c.item ? ITEMS[c.item].icon : '';
@@ -210,8 +223,8 @@ export class HUD {
     if (c.inBox && !c.finished && c.dead <= 0) {
       // the pit goal is fixed when the car stops in the box (c.pitGoal / c.pitProg, set by the race)
       const G = c.pitGoal, lo = G ? c.pitProg * 100 : 0, tyres = G && r.wear && G.tire > G.from.tire;
-      pm = lo < 99.5 ? `<b>PIT BOX · SERVICE</b><div class="pbar"><i style="width:${lo.toFixed(0)}%"></i></div><small>${r.wear ? `Fuel to full · hull repaired · tyres only if under ${PHYS.TYRE_PIT_BELOW}% · +¼ nitro` : 'Hull repaired · +¼ nitro'}</small>`
-        : `<b>SERVICE COMPLETE</b><small>${r.wear ? (tyres ? 'New tyres · ' : 'Tyres kept · ') + 'full tank · ' : ''}hull repaired${r.mode === 'f1' ? '' : ' · +¼ nitro'}</small>`;
+      pm = lo < 99.5 ? `<b>PIT BOX · SERVICE</b><div class="pbar"><i style="width:${lo.toFixed(0)}%"></i></div><small>${r.wear ? `Fuel to full · hull repaired · tyres swap to your chosen compound, or only if under ${PHYS.TYRE_PIT_BELOW}% · +¼ nitro` : 'Hull repaired · +¼ nitro'}</small>`
+        : `<b>SERVICE COMPLETE</b><small>${r.wear ? (tyres ? 'New ' + COMPOUNDS[c.compound].n.toLowerCase() + ' tyres · ' : 'Tyres kept · ') + 'full tank · ' : ''}hull repaired${r.mode === 'f1' ? '' : ' · +¼ nitro'}</small>`;
     } else if (r.wear && !c.finished && c.dead <= 0) {
       const w = []; if (c.fuel < 20) w.push('LOW FUEL'); if (c.tire < PHYS.TYRE_GRIP_BELOW) w.push('WORN TYRES'); if (c.hp < 25) w.push('HEAVY DAMAGE');
       if (w.length) pm = `<b>${w.join(' · ')}</b><small>Pit lane is on the right, just after the start line</small>`;
@@ -267,7 +280,7 @@ export class HUD {
     if (open) {
       this.bigKey = null;
       const r = this.race, c = this.car;
-      this.e.bigHint.textContent = (c.finished || c.eliminated ? '' : 'Your car stops while the map is open · ') + (r.split ? (c.player === 0 ? 'F' : 'M') : this.race.app.touch ? 'tap 🗺' : 'M') + ' to close';
+      this.e.bigHint.textContent = (r.split ? (c.player === 0 ? 'F' : 'M') : this.race.app.touch ? 'tap 🗺' : 'M') + ' to close';
       if (!this.e.bigLeg.innerHTML) this.e.bigLeg.innerHTML = legendHtml(r.track, { cars: true });
       this.drawBigMap();
     }

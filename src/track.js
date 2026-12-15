@@ -65,6 +65,19 @@ export function buildTrack(def) {
     for (let i = 0; i < N; i++) ys[i] = (c[(i - 2 + N) % N] + c[(i - 1 + N) % N] * 2 + c[i] * 3 + c[(i + 1) % N] * 2 + c[(i + 2) % N]) / 9;
   }
 
+  // Grand Prix circuits: heights come from a coarse terrain model, so the road has small bumps that would
+  // throw a fast car into the air. Smooth until no crest can launch a car even at nitro speed (~100 m/s).
+  if (def.gp) {
+    const lim = PHYS.G * PHYS.GRAV * (def.gravity || 1) * 1.2 / (100 * 100) * .8;
+    const kmax = () => { let m = 0; for (let i = 0; i < N; i++) m = Math.max(m, -(ys[(i + 2) % N] - 2 * ys[i] + ys[(i - 2 + N) % N]) / 16); return m; };
+    for (let it = 0; it < 400 && kmax() > lim; it++) {
+      for (let pass = 0; pass < 8; pass++) {
+        const c = ys.slice();
+        for (let i = 0; i < N; i++) ys[i] = (c[(i - 2 + N) % N] + c[(i - 1 + N) % N] * 2 + c[i] * 3 + c[(i + 1) % N] * 2 + c[(i + 2) % N]) / 9;
+      }
+    }
+  }
+
   // headings & curvature
   const heading = new Float32Array(N), curv = new Float32Array(N);
   for (let i = 0; i < N; i++) {

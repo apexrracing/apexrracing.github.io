@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { CARS, TRACKS, THEMES, DIFFICULTY, BOT_COLORS, PHYS, MAX_BOTS, botName, fuelRangeFor } from './config.js';
+import { CARS, TRACKS, THEMES, DIFFICULTY, BOT_COLORS, PHYS, MAX_BOTS, botName, fuelRangeFor, trackDef, trackKey, HULL_REF_L, COMPOUNDS } from './config.js';
 import { buildTrack } from './track.js';
 import { buildWorld } from './world.js';
 import { Car, collideCars } from './vehicle.js';
@@ -14,7 +14,7 @@ import { FX } from './fx.js';
 import { ItemSystem } from './items.js';
 import { HUD } from './hud.js';
 import { EngineSound, sfx, music } from './audio.js';
-import { readControls } from './input.js';
+import { readControls, keyPressed } from './input.js';
 import { safeName, safeCar } from './net.js';
 import { ghostify, buildCar } from './carModels.js';
 import { recordLap, recordDrift, pushGhost } from './cloud.js';
@@ -75,10 +75,10 @@ export class Race {
     this.renderer = app.renderer;
     this.split = cfg.players.length > 1;
     this.diff = DIFFICULTY[cfg.diff ?? 1];
-    this.laps = cfg.mode === 'trial' || cfg.mode === 'elim' ? Infinity : cfg.mode === 'tutorial' ? 1 : cfg.laps;
+    this.laps = cfg.mode === 'trial' ? Infinity : cfg.mode === 'tutorial' ? 1 : cfg.laps;
     this.wear = !!cfg.wear && cfg.mode !== 'trial' && cfg.mode !== 'drift' && cfg.mode !== 'tutorial';
     this.time = 0; this.cd = 5.4; this.started = false; this.over = false; this.endT = 0; this.paused = false;
-    this.elimT = 30; this.elimOrder = []; this.drift = {}; this.events = [];
+    this.elimOrder = []; this.drift = {}; this.events = [];
     this.statDelta = {};
     this.online = !!cfg.online; this.net = this.online ? app.net : null;
     this.build();
@@ -86,7 +86,7 @@ export class Race {
   }
 
   build() {
-    const cfg = this.cfg, def = TRACKS[cfg.track];
+    const cfg = this.cfg, def = trackDef(cfg.track, cfg.xl);
     // F1 mode: a plain road (no jump ramps, no forks with boost pads or drift zones)
     this.track = buildTrack(cfg.mode === 'f1' ? { ...def, jumps: [], forks: [] } : def);
     const settings = this.app.settings;
@@ -96,7 +96,7 @@ export class Race {
     const dust = th.gravel ? [.62, .5, .36] : def.theme === 'arctic' ? [.95, .97, 1] : def.theme === 'canyon' ? [.8, .55, .38] : [.8, .8, .78];
     this.fx = new FX(this.scene, { quality: settings.quality, dust });
     // wearRate 1.4: roughly 15% of the tyres per lap, so they drop under 30% after about 4 laps
-    this.env = { track: this.track, started: false, gripMul: this.world.gripMul, wear: this.wear, wearRate: Math.max(1, 3 / Math.max(1, this.laps === Infinity ? 3 : this.laps)) * 1.4, fuelRange: fuelRangeFor(this.track.L), lifeFactor: 1.4, f1: this.mode === 'f1', assist: settings.assist };
+    this.env = { track: this.track, started: false, gripMul: this.world.gripMul, wear: this.wear, wearRate: 1, fuelRange: fuelRangeFor(this.track.L), lifeFactor: 1.4 * clamp(this.track.L / HULL_REF_L, .7, 5), f1: this.mode === 'f1', assist: settings.assist };
     if (this.mode === 'tutorial') { this.env.noDamage = true; this.tut = { k: 0, t: 0, steerT: 0, nitroT: 0, turbo: false, html: '' }; }
 
     // cars
@@ -113,7 +113,8 @@ export class Race {
       let car;
       if (hi >= 0) {
         const p = cfg.players[hi], d = CARS.find(c => c.id === p.carId);
-        car = new Car(d, { name: p.name, color: p.color, stripe: p.stripe, upgrades: p.upgrades, player: hi, number: 1 + hi });
+        car = new Car(d, { name: p.name, color: p.color, stripe: p.stripe, skin: p.skin, upgrades: p.upgrades, player: hi, number: 1 + hi });
+        if (cfg.skill) car.applySkill(cfg.skill);
         this.humans[hi] = car;
       } else {
         const ro = cfg.roster && cfg.roster[bot];
@@ -121,7 +122,9 @@ export class Race {
         const lvl = Math.min(3, (cfg.diff ?? 1));
         const up = { engine: lvl, tires: lvl, nitro: lvl, armor: lvl, aero: lvl };
         car = new Car(d, { name: ro ? ro.name : botName(bot), color: ro ? ro.color : BOT_COLORS[bot % BOT_COLORS.length], stripe: ro ? ro.stripe : ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][bot % 4], upgrades: up, ai: true, number: 2 + bot + 10 });
+        if (cfg.skill) car.applySkill(cfg.skill);
         car.ai = new AIDriver(car, this.track, this.diff, .975 + rnd() * .05 + (bot === 0 ? .01 : 0));
+        car.compound = car.nextCompound = AIDriver.compoundFor((this.laps === Infinity ? 3 : this.laps) * this.track.L / 1000);
         bot++;
       }
       const g = this.track.grid[k] || this.track.grid[this.track.grid.length - 1];
@@ -132,6 +135,7 @@ export class Race {
       this.cars.push(car);
     }
     this.order = [...this.cars];
+    if ((cfg.diff ?? 1) >= 3 && !cfg.skill) this.insaneBots();
     // items
     this.items = cfg.mode === 'items' ? new ItemSystem(this) : null;
     // ghost
@@ -173,8 +177,9 @@ export class Race {
       const e = { ...safeCar(raw), id: String(raw.id), bot: !!raw.bot, name: safeName(raw.name) };
       const d = CARS.find(c => c.id === e.carId) || CARS[0];
       const mine = e.id === net.selfId;
-      const car = new Car(d, { name: e.name, color: e.color, stripe: e.stripe, upgrades: e.upgrades, player: mine ? 0 : -1, ai: !!e.bot, number: k + 1 });
+      const car = new Car(d, { name: e.name, color: e.color, stripe: e.stripe, skin: e.skin, upgrades: e.upgrades, player: mine ? 0 : -1, ai: !!e.bot, number: k + 1 });
       car.netId = e.id; car.isHuman = !e.bot;
+      if (cfg.skill) car.applySkill(cfg.skill);
       if (mine) this.humans[0] = car;
       else if (e.bot && net.isHost) car.ai = new AIDriver(car, this.track, this.diff, .975 + rnd() * .05);
       else car.remote = true;
@@ -230,14 +235,6 @@ export class Race {
       event: (d, peerId) => {
         if (d.r !== this.cfg.raceId) return;
         if (d.t === 'quit') { drop(this.byNet.get(peerId), 'LEFT THE RACE'); return; }
-        // the host decides eliminations
-        if (d.t === 'elim') {
-          if (peerId !== net.hostId) return;
-          const c = this.byNet.get(String(d.id));
-          if (c && !c.eliminated) this.eliminate(c);
-          this.elimT = clamp(+d.next || 20, 5, 60);
-          return;
-        }
         // power-ups: only accept events about a car the sender drives (the host drives the bots)
         if (this.items && ['box', 'use', 'oil', 'mhit'].includes(d.t)) {
           const c = d.t === 'box' || d.t === 'oil' || d.t === 'mhit' ? null : this.byNet.get(String(d.id));
@@ -354,7 +351,7 @@ export class Race {
       this.scene.add(m); this.ghostCar = { mesh: m };
     }
   }
-  trackKey() { return TRACKS[this.cfg.track].id; }
+  trackKey() { return trackKey(TRACKS[this.cfg.track], this.cfg.xl); }
 
   ghostDelta(c) {
     if (!this.ghostBest || c.lap < 1) return null;
@@ -365,10 +362,28 @@ export class Race {
     return (this.time - c.lapStart) - lo / 20;
   }
 
+  // Insane: every rival drives as well as the best car on the grid. Their stats are copied from the strongest human car
+  // (engine, top speed, grip and downforce x1.04-1.09), so the better your car, the harder they are to beat.
+  insaneBots() {
+    const hs = this.cars.filter(c => !c.isAI && !c.ghost);
+    if (!hs.length) return;
+    const rate = c => c.pw * c.vmax * c.grip * (1 + c.ds * 40);
+    const best = hs.reduce((a, b) => rate(b) > rate(a) ? b : a);
+    let k = 0;
+    for (const c of this.cars) {
+      if (!c.ai) continue;
+      const m = 1.04 + .05 * (k++ === 0 ? 1 : rnd());
+      c.pw = best.pw * m; c.vmax = best.vmax * m; c.grip = best.grip * (1 + (m - 1) * .6); c.ds = best.ds * m;
+      c.nitroPower = Math.max(c.nitroPower, best.nitroPower * 1.1); c.wear = Math.min(c.wear, .7);
+      c.ai.rebuild();
+    }
+  }
   rubber(c) {
     const r = this.diff.rubber; if (!r || !this.humans.length) return 1;
     let lead = null; for (const h of this.online ? this.cars.filter(o => o.isHuman && !o.eliminated) : this.humans) if (!lead || h.prog > lead.prog) lead = h;
     const gap = c.prog - lead.prog;
+    // insane rivals never ease off when they lead and chase hard when they are behind
+    if (this.diff.id === 'insane') return gap < 0 ? 1 + clamp(-gap / 220, 0, 1) * .07 : 1;
     return 1 - clamp(gap / 250, -1, 1) * r;
   }
   near(p) { return this.humans.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 70); }
@@ -404,8 +419,7 @@ export class Race {
       const c = v.car;
       let ctl = this.inputBlocked ? { steer: 0, throttle: 0, brake: 0, drift: 0, nitro: 0, item: 0, camera: 0, reset: 0, look: 0, map: 0 } : readControls(c.player, this.split);
       if (ctl.map) this.toggleMap(v);
-      // while the full map is open the car stops (the race keeps running for everyone else)
-      if (v.mapOpen && !c.finished && !c.eliminated) ctl = { ...ctl, steer: 0, throttle: 0, brake: 1, drift: 0, nitro: 0, item: 0, reset: 0, look: 0 };
+      if (!this.split && this.wear && !this.inputBlocked) ['Digit1', 'Digit2', 'Digit3'].forEach((k, n) => { if (keyPressed(k)) c.nextCompound = 'SMH'[n]; });
       v.lookBack = !!ctl.look; v.ctl = ctl;
       if (ctl.camera) v.cam.mode = (v.cam.mode + 1) % 3;
       if (!this.started) { c.ctl.steer = ctl.steer; c.ctl.analog = ctl.analog; continue; }
@@ -448,7 +462,10 @@ export class Race {
       if (c.inBox && !c.finished && c.dead <= 0 && c.sp < PHYS.PIT_BOX_SPEED + 2) {
         if (!c.pitGoal) {
           const from = { hp: c.hp, fuel: c.fuel, tire: c.tire };
-          c.pitGoal = { from, hp: PHYS.MAX_HP, fuel: this.wear ? 100 : c.fuel, tire: this.wear && c.tire < PHYS.TYRE_PIT_BELOW ? 100 : c.tire, done: false };
+          // the compound you last clicked goes on: a different one always means fresh tyres, the same one only when worn
+          const swap = this.wear && c.nextCompound !== c.compound;
+          c.pitGoal = { from, hp: PHYS.MAX_HP, fuel: this.wear ? 100 : c.fuel, tire: this.wear && (swap || c.tire < PHYS.TYRE_PIT_BELOW) ? 100 : c.tire, compound: swap ? c.nextCompound : null, done: false };
+          if (swap) c.compound = c.nextCompound;
         }
         const G = c.pitGoal, step = dt * 60;
         c.fuel = Math.min(G.fuel, c.fuel + step); c.tire = Math.min(G.tire, c.tire + step); c.hp = Math.min(G.hp, c.hp + step);
@@ -487,21 +504,6 @@ export class Race {
       if (h.lap === 1 && h.lastAfterLap1 == null && h.li > 10) h.lastAfterLap1 = b === this.order.length - 1;
     }
 
-    // elimination timer
-    if (this.mode === 'elim' && this.started && !this.over) {
-      this.elimT -= dt;
-      if (this.elimT <= 0) {
-        if (this.online && !this.net.isHost) this.elimT = 0; // wait for the host's call
-        else {
-          const alive = this.order.filter(c => !c.eliminated);
-          const last = alive[alive.length - 1];
-          if (last && alive.length > 1) this.eliminate(last);
-          this.elimT = alive.length > 3 ? 30 : 20;
-          if (this.online && last) this.net.sendEvent({ t: 'elim', r: this.cfg.raceId, id: last.netId, next: this.elimT });
-        }
-      }
-    }
-
     // items, ghost, fx, world
     if (this.items) this.items.update(dt);
     if (this.mode === 'trial') this.updateGhost(dt);
@@ -534,8 +536,7 @@ export class Race {
         humansDone = othersDone || (me.finished && this.time - me.finishTime > 90);
         if (!humansDone && me.finished && !this.waitNote) { this.waitNote = true; this.views[0].hud.toast('WAITING FOR THE OTHER DRIVERS…', ''); }
       }
-      const oneLeft = this.mode === 'elim' && this.cars.filter(c => !c.eliminated).length <= 1;
-      if (humansDone || oneLeft) { this.over = true; this.endT = oneLeft && !humansDone ? 2.5 : 3.8; if (oneLeft) for (const c of this.cars) if (!c.eliminated && !c.finished) this.finishCar(c); }
+      if (humansDone) { this.over = true; this.endT = 3.8; }
     } else {
       this.endT -= dt;
       if (this.endT <= 0 && !this.resultsShown) { this.resultsShown = true; this.app.onRaceEnd(this.results()); }
@@ -616,7 +617,7 @@ export class Race {
       c.last = t;
       const isBest = t < c.best; c.best = Math.min(c.best, t);
       // records count from every mode (tutorial excepted) for the profile's driver (P1)
-      if (c.player === 0 && this.mode !== 'tutorial' && this.mode !== 'drift' && this.mode !== 'f1' && t > this.track.L / 200) {
+      if (c.player === 0 && this.mode !== 'tutorial' && this.mode !== 'drift' && this.mode !== 'f1' && this.mode !== 'skill' && t > this.track.L / 200) {
         const p0 = this.cfg.players[0];
         if (recordLap(this.trackKey(), t, { id: p0.carId, c: p0.color })) { this.newRecord = true; this.app.save(); this.notify(c, 'NEW TRACK RECORD  ' + fmtTime(t), 'gold'); sfx.bestLap(); }
         else if (isBest && c.lap > 1) this.notify(c, 'FASTEST LAP  ' + fmtTime(t), 'good');
@@ -650,7 +651,6 @@ export class Race {
     if (c.finished) return;
     c.finished = true; c.finishTime = this.time;
     c.finalPos = this.order.indexOf(c) + 1;
-    if (this.mode === 'elim') c.finalPos = this.cars.filter(o => !o.eliminated).length;
     if (c.player >= 0) {
       const v = this.views[c.player];
       const pos = this.mode === 'trial' || this.mode === 'tutorial' ? null : c.finalPos;
@@ -670,16 +670,6 @@ export class Race {
     for (const v of this.views) { const dd = Math.hypot(v.car.x - c.x, v.car.z - c.z); v.cam.shake = Math.max(v.cam.shake, v.car === c ? 1 : clamp(1 - dd / 80, 0, .7)); if (v.car === c) v.hud.flash(.9); }
     c.vx = c.vz = 0; c.hp = 0;
     if (c.player >= 0) this.notify(c, 'WRECKED!', 'bad');
-  }
-
-  eliminate(c) {
-    c.eliminated = true; c.finished = false;
-    this.fx.explosion(c.x, c.y, c.z, new T.Color(c.color).getHex());
-    c.mesh.visible = false; this.elimOrder.push(c);
-    c.finalPos = this.cars.filter(o => !o.eliminated).length + 1;
-    sfx.elim();
-    for (const v of this.views) v.hud.toast(`${c.name.toUpperCase()} ELIMINATED`, c === v.car ? 'bad' : '');
-    if (c.player >= 0) { const v = this.views[c.player]; v.hud.banner('ELIMINATED', ordinal(c.finalPos) + ' place', 4); }
   }
 
   onCarHit(a, b, imp, x, z) {
@@ -744,7 +734,7 @@ export class Race {
     const fin = this.cars.filter(c => c.finished).sort((a, b) => a.finishTime - b.finishTime);
     const run = this.cars.filter(c => !c.finished && !c.eliminated).sort((a, b) => b.prog - a.prog);
     const elim = this.elimOrder.slice().reverse();
-    const all = this.mode === 'elim' ? [...this.cars.filter(c => !c.eliminated), ...elim] : [...fin, ...run, ...elim];
+    const all = [...fin, ...run, ...elim];
     const leaderT = fin.length ? fin[0].finishTime : this.time;
     all.forEach((c, k) => {
       let time = c.finished ? c.finishTime : null;

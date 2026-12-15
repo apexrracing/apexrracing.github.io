@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 //  APEX ARCADE RACING · ULTIMATE — game data
 // ─────────────────────────────────────────────────────────────────────────────
-import { GP_MONZA, GP_SPA, GP_SUZUKA, GP_SILVERSTONE, GP_MONACO } from './gpTracks.js';
+import { GP_MONZA, GP_SPA, GP_SUZUKA, GP_SILVERSTONE, GP_MONACO, GP_NURBURG } from './gpTracks.js';
 
 // Car stats
 //  pw  : engine acceleration (m/s²)       vt : top speed (m/s)
@@ -17,7 +17,7 @@ export const CARS = [
   { id: 'rally', n: 'Rally Legend', d: 'Built for gravel and ice. Keeps its grip where others slide.', c: '#1f4fa8', s: '#ffd23f', pw: 13.2, vt: 64, gr: 1.6, ds: .0025, mass: 1.0, dr: 1.15, len: 4.2, wd: 1.9, wing: 1, h: 1.15, rally: 1, price: 8000, lvl: 6 },
   { id: 'monster', n: 'Monster Truck', d: 'Giant wheels, giant air time. Shrugs off crashes and landings.', c: '#7a2bd8', s: '#8cff3a', pw: 12.8, vt: 62, gr: 1.32, ds: .001, mass: 1.8, dr: 1.2, len: 4.8, wd: 2.5, h: 1.6, shape: 'monster', price: 11000, lvl: 8 },
   { id: 'formula', n: 'Formula Z', d: 'Open-wheel missile. Huge aero grip at speed, twitchy when slow.', c: '#d8262f', s: '#ffffff', pw: 15.2, vt: 74, gr: 1.38, ds: .006, mass: .8, dr: .75, len: 4.4, wd: 1.9, wing: 1, open: 1, price: 15000, lvl: 10 },
-  { id: 'volt', n: 'Volt Roadster', d: 'Open-top electric two-seater with instant torque and active aero.', c: '#1f7ae0', s: '#f2f2f2', pw: 16.8, vt: 76, gr: 1.5, ds: .0062, mass: 1.05, dr: .9, len: 4.4, wd: 2.02, h: 1.03, wing: 0, shape: 'volt', price: 22000, lvl: 13 },
+  { id: 'volt', n: 'Volt Roadster', d: 'Glass-roof electric fastback with instant torque and active aero.', c: '#1f7ae0', s: '#f2f2f2', pw: 16.8, vt: 76, gr: 1.5, ds: .0062, mass: 1.05, dr: .9, len: 4.4, wd: 2.02, h: 1.03, wing: 0, shape: 'volt', price: 22000, lvl: 13 },
   { id: 'hyper', n: 'Hypercar', d: 'Low, wide, brutal. The fastest thing on four wheels.', c: '#f08c2b', s: '#111111', pw: 16.0, vt: 78, gr: 1.46, ds: .005, mass: 1.1, dr: .85, len: 4.6, wd: 2.1, wing: 1, h: .82, price: 30000, lvl: 16 },
   { id: 'kaze', n: 'Kaze Drift', d: 'Turbo coupe set up to slide. Holds a drift forever and fires big boosts.', c: '#f4f4f6', s: '#e0283a', pw: 15.8, vt: 75, gr: 1.44, ds: .0042, mass: 1.0, dr: 1.45, len: 4.4, wd: 1.96, wing: 1, h: .95, price: 38000, lvl: 18 },
   { id: 'baja', n: 'Dakar Classic', d: 'Air-cooled seventies coupe with a ducktail and rally-bred suspension. Fast on any surface and built to fly.', c: '#e8792b', s: '#1d1d1f', pw: 16.6, vt: 76, gr: 1.62, ds: .0038, mass: 1.25, dr: 1.15, len: 4.6, wd: 2.1, wing: 0, h: 1.2, rally: 1, price: 46000, lvl: 22 },
@@ -25,6 +25,50 @@ export const CARS = [
   // reward car: free for every driver who reaches its level
   { id: 'apex', n: 'Apex One', d: 'The level 30 reward. A prancing-horse supercar and the quickest car in the game, given only to the best.', c: '#d40a14', s: '#ffd400', pw: 17.8, vt: 82, gr: 1.56, ds: .0068, mass: 1.05, dr: .92, len: 4.7, wd: 2.12, wing: 1, h: .8, price: 0, lvl: 30, reward: 1 },
 ];
+
+// ── Skins: three per car, bought with credits (the better, the dearer). Purely visual.
+// Every skin follows the car's two paint colours (body and stripe), so they stay fully customisable.
+//  tier 1: a livery · tier 2: livery + side skirts, splitter, wheels in the stripe colour · tier 3: livery + metallic flake paint,
+//  underglow, gold or chrome wheels, skirts and splitter.
+export const PATTERNS = { stripes: 1, wide: 2, checker: 3, flames: 4, camo: 5, fade: 6, speed: 7, carbon: 8, duo: 9, roundel: 10 };
+const SKIN_TABLE = {
+  gt: [['Club Racer', 'stripes'], ['Endurance', 'duo roundel'], ['Silver Phantom', 'carbon fade']],
+  hatch: [['Street Rally', 'wide'], ['Pikes Peak', 'speed roundel'], ['GTI-X', 'checker carbon']],
+  retro: [['Tartan Classic', 'stripes'], ['Concours', 'duo roundel'], ['Grand Tourer', 'fade wide']],
+  bug: [['Daisy', 'roundel'], ['Surf Wagon', 'stripes speed'], ['Love Bug', 'checker roundel']],
+  muscle: [['Pony Stripe', 'wide'], ['Burnout', 'flames'], ['Black Mamba', 'carbon stripes']],
+  rally: [['Group B', 'roundel speed'], ['Safari', 'camo'], ['Arctic Works', 'fade checker']],
+  monster: [['Mud Runner', 'camo'], ['Inferno', 'flames'], ['Titan', 'carbon checker']],
+  formula: [['Pole Position', 'stripes'], ['Grand Prix', 'roundel checker'], ['Prototype Zero', 'carbon fade']],
+  volt: [['Eco Drive', 'fade'], ['Neon Pulse', 'speed'], ['Hyper Volt', 'carbon stripes']],
+  hyper: [['Track Day', 'stripes'], ['Midnight', 'duo carbon'], ['Solar Flare', 'flames fade']],
+  kaze: [['Touge', 'speed'], ['Drift King', 'flames'], ['Shogun', 'checker carbon']],
+  baja: [['Dakar Stage', 'roundel stripes'], ['Safari Rally', 'camo'], ['Gulf Classic', 'wide roundel']],
+  proto: [['Endurance', 'stripes'], ['Night Owl', 'speed duo'], ['Ghost Prototype', 'carbon fade']],
+  apex: [['Scuderia', 'wide'], ['Rosso Corsa', 'duo speed'], ['Hypersport', 'carbon stripes']],
+};
+const SKIN_BASE = [1500, 4000, 9000];
+export const SKINS = Object.entries(SKIN_TABLE).flatMap(([car, list]) => {
+  const cd = CARS.find(c => c.id === car); if (!cd) return [];
+  const k = 1 + (cd.price || 0) / 30000;
+  return list.map(([n, pat], i) => {
+    const tier = i + 1, open = !!cd.open, big = cd.shape === 'monster';
+    const parts = tier === 1 ? [] : [...(open || big ? [] : ['skirts', 'splitter']), ...(big && tier >= 2 ? ['lightbar'] : []), ...(tier === 3 ? ['underglow'] : [])];
+    const kit = parts.includes('skirts') ? 'side skirts, front splitter' : '';
+    const wheelTxt = tier === 3 ? ((cd.id.length % 2) ? 'gold' : 'chrome') + ' wheels' : 'wheels in your stripe colour';
+    const d = tier === 1 ? 'Race livery on your own colours.'
+      : tier === 2 ? 'Pro kit: livery, ' + [kit, big ? 'roof light bar' : ''].filter(Boolean).join(', ') + (kit || big ? ', ' : '') + wheelTxt + '.'
+      : 'Elite: metallic flake paint, livery, underglow, ' + (kit ? kit + ', ' : '') + wheelTxt + '.';
+    return {
+      id: car + '_' + (i + 1), car, tier, n, d,
+      pat: pat.split(' ').map(x => PATTERNS[x]), parts, flake: tier === 3, wheel: tier === 1 ? null : tier === 2 ? 'accent' : (cd.id.length % 2 ? 'gold' : 'chrome'),
+      price: Math.round(SKIN_BASE[i] * k / 50) * 50,
+    };
+  });
+});
+const SKIN_BY_ID = Object.fromEntries(SKINS.map(s => [s.id, s]));
+export const skinById = id => SKIN_BY_ID[id] || null;
+export const skinsOf = carId => SKINS.filter(s => s.car === carId);
 
 // Upgrades: 3 levels each, applied multiplicatively in vehicle.js (aero: Dec 2026)
 // lvl: driver level needed for each upgrade step
@@ -54,6 +98,7 @@ export const THEMES = {
   gpspa: { sky: ['#56708a', '#b4c3cf', '#dde2e0'], fog: 0xb5c3c6, ground: 0x3f7433, ground2: 0x2f5e2a, road: 0x3a3c42, shoulder: 0x7d806f, wall: 'armco', sun: 0xf5f1e6, hemi: [0xd0dce6, 0x30452a], trees: 'pine', extra: 'forest', water: 0x4a6a62, hills: 52 },
   gpsuzuka: { sky: ['#3b7cc4', '#b7dcf5', '#fff3d6'], fog: 0xc6dcea, ground: 0x4f9440, ground2: 0x66a646, road: 0x3d3f46, shoulder: 0x8a8c80, wall: 'armco', sun: 0xfff1d4, hemi: [0xe0efff, 0x44643a], trees: 'broadleaf', extra: 'park', water: 0x3f8fb0, hills: 24 },
   gpsilverstone: { sky: ['#5f7fa3', '#b9c9d8', '#e6e8e6'], fog: 0xc5d0d8, ground: 0x5a9440, ground2: 0x6ca64a, road: 0x3b3d43, shoulder: 0x8e8e86, wall: 'armco', sun: 0xf6efe0, hemi: [0xdbe6f2, 0x4e6a3e], trees: 'broadleaf', extra: 'park', water: 0x6d8fa3, hills: 4 },
+  gpnurburg: { sky: ['#5c7894', '#b2c5d4', '#e2e6e2'], fog: 0xbacbd0, ground: 0x4a8438, ground2: 0x3a6c30, road: 0x3b3d43, shoulder: 0x84867a, wall: 'armco', sun: 0xf3efe2, hemi: [0xd4e2ee, 0x34502e], trees: 'pine', extra: 'forest', water: 0x4a6a62, hills: 40 },
   gpmonaco: { sky: ['#2f78d0', '#9fd0f4', '#fdf3dc'], fog: 0xcfe2ee, ground: 0xc8bb98, ground2: 0xb7aa86, road: 0x3b3c42, shoulder: 0x9a9a92, wall: 'armco', sun: 0xfff0d2, hemi: [0xe6f1ff, 0x7a7058], trees: 'palm', extra: 'city', dayCity: true, water: 0x1f86b8, hills: 22, seaSide: true },
   dunes: { sky: ['#3f74b8', '#f0d6a2', '#ffe9c2'], fog: 0xeed6a6, ground: 0xe2b872, ground2: 0xd09e58, road: 0xb48a52, shoulder: 0xd8b878, wall: 'tires', sun: 0xfff0c8, hemi: [0xfff0d8, 0x8a6a40], trees: 'cactus', extra: 'canyon', water: 0x5aa0c0, hills: 34, gravel: true },
 };
@@ -133,13 +178,24 @@ export const TRACKS = [
   { id: 'suzuka', lock: 'expert', gp: 1, scale: 2.2, n: 'Suzuka', d: 'Figure-eight Grand Prix track with the Esses, the Spoon curve and a bridge crossing over the circuit.', theme: 'gpsuzuka', w: 15, grip: 1, bank: .4, cross: true, pts: GP_SUZUKA },
   { id: 'silverstone', lock: 'expert', gp: 1, scale: 2.2, n: 'Silverstone', d: 'Fast, flowing airfield circuit: Copse, Maggotts, Becketts and the Hangar Straight.', theme: 'gpsilverstone', w: 16, grip: 1, bank: .3, pts: GP_SILVERSTONE },
   { id: 'monaco', lock: 'expert', gp: 1, scale: 2.2, n: 'Monaco', d: 'Barriers on both sides through the harbour streets: the hairpin, the tunnel run and the chicane.', theme: 'gpmonaco', w: 14, grip: 1, bank: .1, pts: GP_MONACO },
+  { id: 'nurburg', lock: 'expert', gp: 1, scale: 2.2, n: 'Nürburgring', d: 'The Eifel Grand Prix circuit: the Castrol-S chicane, the Veedol chicane and a long run through the forest.', theme: 'gpnurburg', w: 15, grip: 1, bank: .4, pts: GP_NURBURG },
 ];
+
+// XL: the Grand Prix circuits can be driven at 2.5x their usual size (about 19 km a lap)
+export const XL_SCALE = 2.5;
+export const trackDef = (i, xl) => { const t = TRACKS[i]; return xl && t && t.gp ? { ...t, scale: (t.scale || 1) * XL_SCALE } : t; };
+export const trackKey = (tr, xl) => tr.id + (xl && tr.gp ? '-xl' : '');
+
+// SKILL mode (online): everyone drives the same car; the host sets these six attributes (50-100% of the best value in the game)
+export const SKILL_KEYS = [['spd', 'Top speed'], ['acc', 'Acceleration'], ['grip', 'Grip'], ['aero', 'Aero'], ['drift', 'Drift'], ['tough', 'Toughness']];
+export const SKILL_DEFAULT = { spd: 75, acc: 75, grip: 75, aero: 75, drift: 75, tough: 75 };
+export const SKILL_MAX = { spd: 82, acc: 17.8, grip: 1.6, aero: .0072, drift: 1.45, tough: 2 };
 
 export const DIFFICULTY = [
   { id: 'easy', n: 'Easy', pace: .84, aggression: .3, rubber: .10, reward: 1 },
   { id: 'normal', n: 'Normal', pace: .92, aggression: .55, rubber: .06, reward: 1.3 },
   { id: 'hard', n: 'Hard', pace: .985, aggression: .8, rubber: .03, reward: 1.7 },
-  { id: 'insane', n: 'Insane', pace: 1.03, aggression: 1, rubber: .015, reward: 2.2 },
+  { id: 'insane', n: 'Insane', pace: 1.06, aggression: 1, rubber: .015, reward: 2.5 },
 ];
 
 // Every cup has its own team car: stock and fixed, the player cannot pick or upgrade it for the cup.
@@ -195,7 +251,6 @@ export const ACHIEVEMENTS = [
   { id: 'flawless', n: 'Untouchable', d: 'Win a race without taking damage over 5%' },
   { id: 'comeback', n: 'Comeback Kid', d: 'Win after being last at the end of lap 1' },
   { id: 'missile5', n: 'Fire Away', d: 'Hit 5 rivals with missiles' },
-  { id: 'eliminator', n: 'Last One Standing', d: 'Win an Elimination race' },
   { id: 'ghostbuster', n: 'Ghostbuster', d: 'Beat your own ghost in Time Trial' },
   { id: 'collector', n: 'Collector', d: 'Own every car' },
   { id: 'insane_win', n: 'Certified Insane', d: 'Win a race on Insane difficulty' },
@@ -213,7 +268,7 @@ export const BADGES = {
   air: { t: 'Frequent Flyer', i: '🛫', c: '#3e9ef0' }, moonshot: { t: 'Moonshot', i: '🌙', c: '#5a55d8' },
   cup_expert: { t: 'Expert Champion', i: '🎖️', c: '#f06a2a' }, shortcut: { t: 'Pathfinder', i: '🧭', c: '#5aa62e' },
   flawless: { t: 'Untouchable', i: '✨', c: '#7d8796' }, comeback: { t: 'Comeback Kid', i: '🔥', c: '#e8401f' },
-  missile5: { t: 'Sharpshooter', i: '🚀', c: '#c8202f' }, eliminator: { t: 'Last One Standing', i: '⚔️', c: '#e88a10' },
+  missile5: { t: 'Sharpshooter', i: '🚀', c: '#c8202f' },
   ghostbuster: { t: 'Ghostbuster', i: '👻', c: '#2fb88a' }, collector: { t: 'Collector', i: '🚗', c: '#c09010' },
   insane_win: { t: 'Certified Insane', i: '😈', c: '#e0145a' }, split: { t: 'Couch Rival', i: '🎮', c: '#3da878' },
   lv40: { t: 'Veteran · level 40', i: '⭐', c: '#9a6bf0', lvl: 40 }, lv50: { t: 'Immortal · level 50', i: '💎', c: '#f0b400', lvl: 50 },
@@ -237,6 +292,18 @@ export const badgesHtml = (ids, cls = '') => (Array.isArray(ids) ? ids : []).sli
 
 // metres a full tank lasts at full throttle on a lap of length L: PHYS.FUEL_LAPS laps at a typical throttle
 export const fuelRangeFor = L => L * PHYS.FUEL_LAPS * PHYS.FUEL_AVG_THROTTLE;
+
+// Tyre compounds (like real racing): soft is quickest and wears fastest, hard lasts longest.
+// grip: multiplier on the tyre grip · wear: % of the tyre lost per km at a typical driving style (same on every track)
+export const COMPOUNDS = {
+  S: { n: 'SOFT', c: '#ff4b5c', grip: 1.05, wear: 4.4 },
+  M: { n: 'MEDIUM', c: '#ffd23f', grip: 1, wear: 3 },
+  H: { n: 'HARD', c: '#e9edf5', grip: .95, wear: 1.9 },
+};
+// hull: hits do less damage on longer tracks (proportional to the lap length against this reference), and a car that
+// stays clear of walls and rivals slowly repairs itself with distance
+export const HULL_REF_L = 3400;
+export const HULL_REPAIR_PER_KM = 4, HULL_REPAIR_AFTER = 250;
 
 export const PHYS = {
   STEP: 2,              // metres between track samples

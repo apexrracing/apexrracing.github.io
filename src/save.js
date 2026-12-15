@@ -1,6 +1,6 @@
 // Persistent profile: credits, levels, unlocks, upgrades, paint, records, ghosts, settings,
 // account codes. Stored in localStorage and (for Google accounts) mirrored to the cloud.
-import { CARS, CUPS, ACHIEVEMENTS, UPGRADES, MAX_LEVEL, levelReward, BADGES, MAX_BADGES, NAME_FREE, NAME_COST } from './config.js';
+import { CARS, CUPS, ACHIEVEMENTS, UPGRADES, MAX_LEVEL, levelReward, BADGES, MAX_BADGES, NAME_FREE, NAME_COST, SKINS, skinById } from './config.js';
 
 // Bumping the key starts every device from a clean profile. v3 = the public release (Dec 2026):
 // all earlier progress was wiped once on purpose; never change this key again.
@@ -9,13 +9,16 @@ const OLD_KEYS = ['apexUltimate.v2', 'apexUltimate.v1', 'apexUltimate', 'apexArc
 
 // progress that belongs to the active account mode (normal player / owner); everything else
 // (name, records, settings, used codes) is shared by both modes
-export const SLOT_KEYS = ['credits', 'xp', 'lvlPaid', 'owned', 'upgrades', 'paint', 'car', 'car2', 'cups', 'career', 'ach', 'stats', 'missions'];
+export const SLOT_KEYS = ['credits', 'xp', 'lvlPaid', 'owned', 'upgrades', 'paint', 'skinsOwned', 'skinSel', 'events', 'car', 'car2', 'cups', 'career', 'ach', 'stats', 'missions'];
 
 const freshSlot = () => ({
   credits: 2500, xp: 0, lvlPaid: 1,
   owned: CARS.filter(c => c.price === 0 && !c.reward).map(c => c.id),
   upgrades: {},          // carId -> {engine, tires, nitro, armor, aero}
   paint: {},             // carId -> {c, s}
+  skinsOwned: [],        // skin ids bought or won (config.js SKINS)
+  skinSel: {},           // carId -> skin id worn
+  events: { done: {}, streak: 0, last: '', tracks: [] }, // events.js: day key -> result, streak, tracks unlocked for good
   car: 'gt', car2: 'hatch',
   cups: {},              // cupId -> best finishing position (1..)
   career: null,
@@ -63,7 +66,11 @@ function clean(d) {
   d.settings = { ...def.settings, ...d.settings };
   d.quick = { ...def.quick, ...d.quick };
   d.stats = { ...def.stats, ...d.stats };
-  for (const k of ['upgrades', 'paint', 'cups', 'ach', 'laps', 'drift', 'ghosts', 'codes']) if (typeof d[k] !== 'object' || Array.isArray(d[k])) d[k] = {};
+  if (d.quick.mode === 'elim') d.quick.mode = 'race';
+  for (const k of ['upgrades', 'paint', 'skinSel', 'cups', 'ach', 'laps', 'drift', 'ghosts', 'codes']) if (typeof d[k] !== 'object' || Array.isArray(d[k])) d[k] = {};
+  { const e = d.events && typeof d.events === 'object' ? d.events : {}; d.events = { done: e.done && typeof e.done === 'object' ? e.done : {}, streak: e.streak > 0 ? +e.streak : 0, last: typeof e.last === 'string' ? e.last : '', tracks: Array.isArray(e.tracks) ? e.tracks.filter(x => typeof x === 'string') : [] }; }
+  d.skinsOwned = [...new Set((Array.isArray(d.skinsOwned) ? d.skinsOwned : []).filter(id => skinById(id)))];
+  for (const k of Object.keys(d.skinSel)) if (!skinById(d.skinSel[k]) || skinById(d.skinSel[k]).car !== k || !d.skinsOwned.includes(d.skinSel[k])) delete d.skinSel[k];
   // drop cars that no longer exist
   const ids = new Set(CARS.map(c => c.id));
   d.owned = [...new Set((Array.isArray(d.owned) ? d.owned : []).filter(id => ids.has(id)))];
@@ -92,7 +99,7 @@ function grantRewards(s) {
   for (const c of CARS) if (c.reward && L >= c.lvl && !s.owned.includes(c.id)) s.owned.push(c.id);
 }
 function fullUp(s) {
-  s.owned = CARS.map(c => c.id);
+  s.owned = CARS.map(c => c.id); s.skinsOwned = SKINS.map(k => k.id);
   s.upgrades = Object.fromEntries(CARS.map(c => [c.id, Object.fromEntries(UPGRADES.map(u => [u.id, u.cost.length]))]));
   s.ach = { ...Object.fromEntries(ACHIEVEMENTS.map(a => [a.id, Date.now()])), ...(s.ach || {}) };
   s.xp = Math.max(s.xp || 0, levelXp(MAX_LEVEL)); s.lvlPaid = Math.max(s.lvlPaid || 1, MAX_LEVEL);
@@ -187,10 +194,13 @@ export function unlock(id, onUnlock) {
 // ── account modes and codes ──
 export const isFull = () => data.mode === 'owner';
 export const ownerTier = () => data.codes.ownerfull ? 'ownerfull' : data.codes.owner ? 'owner' : null;
+export const ownsSkin = id => isFull() || data.skinsOwned.includes(id);
+export const skinOf = carId => { const id = data.skinSel[carId]; return id && ownsSkin(id) ? id : ''; };
+export function grantSkin(id) { if (!skinById(id) || data.skinsOwned.includes(id)) return false; data.skinsOwned.push(id); return true; }
 export const owns = id => isFull() || data.owned.includes(id);
 export const carLevelOk = c => isFull() || level() >= (c.lvl || 1);
 export const cupOpen = c => isFull() || !c.req || (data.cups[c.req] && data.cups[c.req] <= 3);
-export const trackOpen = t => isFull() || !t.lock || !!data.codes.trackhack || (data.cups[t.lock] && data.cups[t.lock] <= 3);
+export const trackOpen = t => isFull() || !t.lock || !!data.codes.trackhack || data.events.tracks.includes(t.id) || (data.cups[t.lock] && data.cups[t.lock] <= 3);
 
 const pickSlot = d => { const o = {}; for (const k of SLOT_KEYS) o[k] = structuredClone(d[k] ?? freshSlot()[k]); return o; };
 // switch between the normal player's progress and the owner's progress (name, records and

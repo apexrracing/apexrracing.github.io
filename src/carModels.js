@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LOFT } from './carLofts.js';
+import { skinById } from './config.js';
 
 const T = THREE;
 const texCache = {};
@@ -41,14 +42,14 @@ export const SPECS = {
     wr: .35, ww: .3, hl: [.64, .62, .2, .07], tl: [.8, .62, .22, .06], grille: [.45, .5, .12], stripe: 1, pipes: 2, spokes: 5,
   },
   hatch: {
-    body: [[1, .32], [1, .58], [.93, .72], [.65, .82], [.42, .88], [0, .92], [-.9, .95], [-.98, .92], [-1, .7], [-1, .36]],
-    cab: [[.42, .86], [.12, 1.3], [-.2, 1.36], [-.88, 1.34], [-.98, 1.0], [-.98, .88]], roof: [1, 3], belt: .9, bp: -.15,
-    wr: .31, ww: .26, hl: [.7, .6, .22, .08], tl: [.86, .8, .12, .16], grille: [.5, .55, .14], spokes: 6, rim: 'dark', nose: .1, wb: .66,
+    body: [[1, .3], [1, .5], [.96, .62], [.88, .7], [.58, .8], [.38, .86], [-.2, .9], [-.8, .93], [-.97, .95], [-1, .9], [-1, .36]],
+    cab: [[.4, .86], [.1, 1.36], [-.64, 1.4], [-.98, 1.0], [-.98, .9]], roof: [1, 2], belt: .9, bp: -.2, tumble: .3,
+    wr: .31, ww: .26, hl: [.68, .6, .24, .08], tl: [.88, .8, .14, .16], grille: [.48, .56, .12], spokes: 6, rim: 'dark', nose: .24, wb: .66, skirt: 's',
   },
   retro: {
-    body: [[1, .3], [1, .68], [.97, .74], [.4, .82], [-.56, .86], [-.98, .86], [-1, .7], [-1, .32]],
-    cab: [[.38, .8], [.12, 1.18], [-.28, 1.2], [-.56, .84], [-.56, .8]], roof: [1, 2], belt: .84, bp: -.1, tumble: .2,
-    wr: .33, ww: .28, hl: [.6, .72, .15, .12], tl: [.72, 0, .86, .08], grille: [.6, .42, .14], stripe: 1, spokes: 8, nose: .06,
+    body: [[1, .3], [1, .64], [.96, .74], [.4, .84], [-.1, .88], [-.6, .9], [-.97, .86], [-1, .8], [-1, .34]],
+    cab: [[.36, .84], [.08, 1.2], [-.3, 1.24], [-.62, .9], [-.62, .86]], roof: [1, 2], belt: .86, bp: -.1, tumble: .3,
+    wr: .33, ww: .28, hl: [.62, .74, .15, .12], round: .13, tl: [.72, 0, .86, .08], grille: [.56, .42, .14], stripe: 1, pipes: 2, spokes: 8, nose: .2,
   },
   muscle: {
     body: [[1, .34], [1, .72], [.96, .78], [.35, .86], [-.6, .88], [-.98, .9], [-1, .76], [-1, .36]],
@@ -56,19 +57,14 @@ export const SPECS = {
     wr: .37, ww: .36, hl: [.68, .74, .13, .1], tl: [.8, 0, .9, .1], grille: [.68, .5, .12], scoop: 's', stripe: 1, pipes: 2, spokes: 5, rim: 'dark', nose: .06,
   },
   rally: {
-    body: [[1, .34], [1, .6], [.94, .72], [.7, .82], [.42, .9], [0, .94], [-.92, .97], [-1, .92], [-1, .38]],
-    cab: [[.42, .88], [.12, 1.34], [-.2, 1.4], [-.85, 1.36], [-.97, 1.02], [-.97, .9]], roof: [1, 3], belt: .92, bp: -.18,
-    wr: .35, ww: .3, hl: [.72, .62, .2, .08], tl: [.8, .84, .12, .18], grille: [.55, .5, .14], scoop: 'd', spokes: 6, skirt: 's', wb: .62,
+    body: [[1, .34], [1, .58], [.95, .7], [.68, .82], [.42, .9], [0, .94], [-.92, .96], [-1, .92], [-1, .38]],
+    cab: [[.42, .88], [.14, 1.36], [-.2, 1.44], [-.85, 1.42], [-.97, 1.05], [-.97, .9]], roof: [1, 3], belt: .92, bp: -.18, tumble: .3,
+    wr: .35, ww: .3, hl: [.72, .62, .2, .08], tl: [.8, .84, .12, .18], grille: [.55, .5, .14], scoop: 'd', spokes: 6, skirt: 's', wb: .62, nose: .22,
   },
   kaze: {
-    body: [[1, .3], [1, .5], [.96, .6], [.8, .68], [.5, .76], [.3, .82], [0, .86], [-.5, .88], [-.85, .9], [-.98, .86], [-1, .7], [-1, .32]],
-    cab: [[.3, .82], [.05, 1.14], [-.25, 1.18], [-.55, 1.1], [-.85, .9], [-.85, .84]], roof: [1, 3], belt: .86, bp: -.2, tumble: .22,
-    wr: .35, ww: .32, hl: [.6, .66, .2, .06], tl: [.78, .7, .2, .07], grille: [.42, .55, .1], stripe: 1, pipes: 1, spokes: 6, rim: 'dark', nose: .16,
-  },
-  baja: {
-    body: [[1, .4], [1, .66], [.92, .78], [.6, .86], [.36, .92], [0, .96], [-.9, .98], [-1, .94], [-1, .42]],
-    cab: [[.36, .9], [.1, 1.36], [-.25, 1.42], [-.82, 1.38], [-.95, 1.04], [-.95, .92]], roof: [1, 3], belt: .94, bp: -.2,
-    wr: .42, ww: .38, hl: [.76, .6, .2, .08], tl: [.82, .84, .12, .18], grille: [.6, .55, .16], scoop: 'd', spokes: 6, skirt: 's', wb: .64,
+    body: [[1, .3], [1, .46], [.95, .58], [.78, .66], [.4, .74], [-.2, .82], [-.7, .86], [-.96, .86], [-1, .74], [-1, .34]],
+    cab: [[.28, .8], [0, 1.12], [-.28, 1.16], [-.6, 1.08], [-.88, .88], [-.88, .82]], roof: [1, 3], belt: .84, bp: -.2, tumble: .34,
+    wr: .35, ww: .32, hl: [.58, .68, .22, .05], tl: [.78, .7, .2, .07], grille: [.4, .6, .1], stripe: 1, pipes: 1, spokes: 6, rim: 'dark', nose: .3, skirt: 's',
   },
   proto: {
     body: [[1, .24], [1, .36], [.88, .46], [.6, .56], [.3, .62], [0, .7], [-.3, .82], [-.7, .86], [-.95, .86], [-1, .62], [-1, .28]],
@@ -76,14 +72,14 @@ export const SPECS = {
     wr: .36, ww: .36, hl: [.44, .76, .18, .04], tl: [.78, 0, .92, .04], grille: [.3, .7, .08], stripe: 1, pipes: 1, spokes: 10, rim: 'dark', wb: .62, nose: .22,
   },
   apex: {
-    body: [[1, .25], [1, .38], [.92, .48], [.62, .58], [.34, .66], [0, .74], [-.34, .84], [-.72, .87], [-.96, .85], [-1, .64], [-1, .28]],
-    cab: [[.4, .64], [.14, .98], [-.12, 1.05], [-.42, .98], [-.78, .84], [-.78, .74], [.4, .6]], roof: [1, 3], belt: .72, tumble: .32, cabW: .74,
-    wr: .37, ww: .37, hl: [.48, .74, .22, .045], tl: [.8, 0, .94, .045], grille: [.34, .72, .09], stripe: 1, pipes: 2, spokes: 10, rim: 'dark', wb: .6, nose: .22,
+    body: [[1, .26], [1, .38], [.94, .46], [.66, .56], [.38, .66], [0, .74], [-.34, .84], [-.72, .88], [-.96, .84], [-1, .64], [-1, .28]],
+    cab: [[.4, .64], [.14, .98], [-.12, 1.05], [-.42, .98], [-.78, .84], [-.78, .74], [.4, .6]], roof: [1, 3], belt: .72, tumble: .36, cabW: .68,
+    wr: .37, ww: .37, hl: [.48, .74, .22, .045], tl: [.8, 0, .94, .045], grille: [.34, .72, .09], stripe: 1, pipes: 2, spokes: 5, rim: 'dark', wb: .6, nose: .32,
   },
   hyper: {
-    body: [[1, .26], [1, .4], [.9, .52], [.6, .62], [.35, .7], [0, .78], [-.3, .86], [-.7, .88], [-.95, .86], [-1, .66], [-1, .3]],
-    cab: [[.44, .66], [.18, 1.0], [-.08, 1.08], [-.38, 1.0], [-.8, .86], [-.8, .76], [.44, .6]], roof: [1, 3], belt: .74, tumble: .3, cabW: .78,
-    wr: .37, ww: .36, hl: [.5, .72, .2, .05], tl: [.78, 0, .9, .05], grille: [.36, .7, .1], pipes: 1, spokes: 10, rim: 'dark', wb: .6, nose: .2,
+    body: [[1, .26], [1, .42], [.92, .52], [.64, .62], [.3, .7], [-.2, .8], [-.6, .88], [-.95, .88], [-1, .72], [-1, .3]],
+    cab: [[.44, .66], [.18, 1.0], [-.08, 1.08], [-.38, 1.0], [-.8, .86], [-.8, .76], [.44, .6]], roof: [1, 3], belt: .74, tumble: .34, cabW: .7,
+    wr: .37, ww: .36, hl: [.5, .72, .2, .05], tl: [.78, 0, .9, .05], grille: [.36, .7, .1], pipes: 2, spokes: 10, rim: 'dark', wb: .62, nose: .26,
   },
 };
 
@@ -146,6 +142,71 @@ function makeWheel(r, w, sx, rimMat, spokes, calMat, monster) {
 
 const SPHERE = new T.SphereGeometry(1, 18, 14);
 const BOX = new T.BoxGeometry(1, 1, 1);
+
+
+// ── skins: livery patterns are drawn in the body paint shader from the car-space position of each pixel, so they
+// follow any body shape and any two colours (body and stripe). Tier 2 and 3 add parts; tier 3 adds flake and underglow.
+const SKIN_FN = `
+float h21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+vec2 skinPat(int p, vec3 q) {
+  float ax = abs(q.x); vec2 r = vec2(0.0);
+  if (p == 1) r.x = step(0.1, ax) * step(ax, 0.34);
+  else if (p == 2) r.x = step(ax, 0.24) + step(0.31, ax) * step(ax, 0.35);
+  else if (p == 3) { float band = step(0.34, q.y) * step(q.y, 0.62) * step(0.5, ax); r.x = band * mod(floor(q.z * 7.0) + floor(q.y * 18.0), 2.0); }
+  else if (p == 4) { float reach = clamp((q.z + 0.6) / 2.4, 0.0, 1.0); float top = 0.36 + 0.42 * reach + 0.07 * sin(q.z * 11.0 + q.y * 7.0); r.x = step(0.45, ax) * step(0.28, q.y) * step(q.y, top) * step(-0.6, q.z); }
+  else if (p == 5) { float n = sin(q.x * 5.0 + sin(q.z * 4.0) * 1.3) + sin(q.z * 6.0 + cos(q.x * 7.0)) + sin((q.x + q.z) * 3.3); r.x = step(0.7, n); r.y = step(n, -1.1) * 0.8; }
+  else if (p == 6) r.x = smoothstep(0.2, 2.2, -q.z);
+  else if (p == 7) r.x = step(0.5, ax) * step(0.55, fract(q.y * 13.0)) * smoothstep(-0.8, 2.0, -q.z);
+  else if (p == 8) { float reg = max(max(step(0.5, q.z), step(q.z, -0.9)), step(1.0, q.y)) * step(0.5, q.y); r.y = reg * (0.62 + 0.14 * mod(floor(q.x * 70.0) + floor(q.z * 70.0 + q.y * 20.0), 2.0)); }
+  else if (p == 9) r.x = step(0.93, q.y);
+  else if (p == 10) { float rr = length(vec2(q.z + 0.1, q.y - 0.56)); r.x = step(0.5, ax) * (1.0 - step(0.24, rr)); }
+  return r;
+}`;
+const SKIN_APPLY = `
+{ vec2 mk = clamp(skinPat(uP1, vSkin) + skinPat(uP2, vSkin), 0.0, 1.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb, uCol2, mk.x);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.1, mk.y);
+  diffuseColor.rgb *= 1.0 + uFlake * 0.12 * (h21(floor(vSkin.xz * 90.0) + floor(vSkin.y * 90.0) * 7.0) - 0.5); }`;
+const glowTex = () => canvasTex('glow', 64, 64, x => {
+  const g = x.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,.0)'); g.addColorStop(.62, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+});
+const rc = new T.Raycaster();
+function applySkin(root, body, d, c, skin) {
+  const inv = new T.Matrix4(), paint = c.paint;
+  const U = { uSkinInv: { value: inv }, uCol2: { value: c.stripe.color }, uP1: { value: skin.pat[0] || 0 }, uP2: { value: skin.pat[1] || 0 }, uFlake: { value: skin.flake ? 1 : 0 } };
+  paint.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSkin;\nuniform mat4 uSkinInv;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vSkin = (uSkinInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSkin;\nuniform vec3 uCol2;\nuniform int uP1;\nuniform int uP2;\nuniform float uFlake;\n' + SKIN_FN).replace('#include <color_fragment>', '#include <color_fragment>\n' + SKIN_APPLY);
+  };
+  paint.customProgramCacheKey = () => 'skin';
+  // the pattern stays fixed on the body: update its inverse matrix before the paint is drawn
+  paint.onBeforeRender = () => { inv.copy(body.matrixWorld).invert(); paint.uniformsNeedUpdate = true; };
+  paint.needsUpdate = true;
+  // parts: placed against the real body surface found by short rays
+  root.updateMatrixWorld(true);
+  const hit = (ox, oy, oz, dx, dy, dz) => { rc.set(new T.Vector3(ox, oy, oz), new T.Vector3(dx, dy, dz)); const h = rc.intersectObjects(body.children, false)[0]; return h ? h.point : null; };
+  const Wd = c.Wd, Ln = c.Ln, out = {};
+  const box = (w, h, l, x, y, z, m) => { const o = new T.Mesh(BOX, m); o.scale.set(w, h, l); o.position.set(x, y, z); o.castShadow = true; body.add(o); return o; };
+  if (skin.parts.includes('skirts')) {
+    const p = hit(4, .3, 0, -1, 0, 0), x0 = p ? p.x : Wd / 2 - .04;
+    for (const sx of [-1, 1]) box(.07, .1, Ln * .4, sx * (x0 + .01), .27, -Ln * .02, c.dark);
+  }
+  if (skin.parts.includes('splitter')) {
+    const p = hit(0, .3, Ln, 0, 0, -1), z0 = p ? p.z : Ln / 2;
+    box(Wd * .94, .035, .34, 0, .12, z0 - .05, c.dark);
+  }
+  if (skin.parts.includes('lightbar')) {
+    const p = hit(0, 6, -Ln * .06, 0, -1, 0), y0 = p ? p.y : 2;
+    box(Wd * .52, .09, .16, 0, y0 + .08, -Ln * .06, c.dark);
+    for (let k = -3; k <= 3; k++) box(Wd * .52 / 8, .07, .06, k * Wd * .52 / 7.5, y0 + .09, -Ln * .06 + .1, c.head);
+  }
+  if (skin.parts.includes('underglow')) {
+    const m = new T.MeshBasicMaterial({ map: glowTex(), color: c.stripe.color.clone(), transparent: true, opacity: .9, blending: T.AdditiveBlending, depthWrite: false });
+    const g = new T.Mesh(new T.PlaneGeometry(Wd * 1.5, Ln * 1.25).rotateX(-Math.PI / 2), m); g.position.y = .08; g.renderOrder = 1; root.add(g); out.glow = m;
+  }
+  return out;
+}
 
 export function buildCar(d, col, st, opts = {}) {
   const root = new T.Group(), body = new T.Group();
@@ -224,10 +285,10 @@ export function buildCar(d, col, st, opts = {}) {
       for (const dz of [-.2, .2]) { rod(sx * .26, yb, z0 + dz, sx * (wx - .12), .36, z0, .035, dark); }
       rod(sx * .3, yb + .16, z0, sx * (wx - .12), .5, z0, .03, chrome);
     }
-  } else if (LOFT[d.id]) {
+  } else if (LOFT[d.id] && !SPECS[d.id]) {
     profileY = LOFT[d.id]({ Wd, Ln, L2: Ln / 2, add, M, B, S, rod, RB, paint, stripe, glass, tail, head, dark, chrome, mat, body, num: opts.number });
     profileY.custom = true;
-  } else if (d.shape === 'bug') {
+  } else if (d.shape === 'bug' && !SPECS.bug) {
     S(Wd * .55, .43, Ln * .56, 0, .60, 0, paint);
     S(Wd * .48, .34, Ln * .25, 0, .70, Ln * .34, paint);
     S(Wd * .48, .32, Ln * .24, 0, .69, -Ln * .35, paint);
@@ -247,7 +308,7 @@ export function buildCar(d, col, st, opts = {}) {
     B(new T.CylinderGeometry(.10, .10, .04, 24).rotateX(Math.PI / 2), 0, .73, Ln * .535, chrome);
     for (let k = 0; k < 6; k++) M(Wd * .36, .018, .035, 0, .66 - k * .043, -Ln * .50, 0x33393d);
     M(Wd * 1.14, .075, .16, 0, .34, Ln * .54, chrome); M(Wd * 1.14, .075, .16, 0, .34, -Ln * .54, chrome);
-  } else if (d.shape === 'volt') {
+  } else if (d.shape === 'volt' && !SPECS.volt) {
     const sh = new T.Shape(); sh.moveTo(-Ln * .54, .25); sh.lineTo(-Ln * .54, .39); sh.quadraticCurveTo(-Ln * .49, .48, -Ln * .38, .53); sh.lineTo(-Ln * .27, .72);
     sh.quadraticCurveTo(-Ln * .12, .93, Ln * .10, .92); sh.quadraticCurveTo(Ln * .27, .87, Ln * .37, .63); sh.lineTo(Ln * .53, .34); sh.lineTo(Ln * .52, .24); sh.closePath();
     E(sh, Wd, .045, .065, paint);
@@ -348,6 +409,12 @@ export function buildCar(d, col, st, opts = {}) {
     const fz = y => profZ(bp, y, 1) * L2, rz = y => profZ(bp, y, -1) * L2;
     const [hy, hx, hw, hh] = sp.hl;
     for (const sx of [-1, 1]) {
+      if (sp.round) { // round headlamps in a chrome ring
+        const lx = sx * Wd / 2 * hx * .92, lz = fz(hy) + .02;
+        B(new T.CylinderGeometry(sp.round, sp.round, .14, 20).rotateX(Math.PI / 2), lx, hy, lz - .02, head).castShadow = false;
+        B(new T.TorusGeometry(sp.round + .012, .02, 8, 24), lx, hy, lz + .04, chrome).castShadow = false;
+        continue;
+      }
       const l = M(Wd * hw, hh, .1, sx * Wd / 2 * hx * .92, hy, fz(hy) + .015, head); l.castShadow = false;
       const d2 = M(Wd * hw * .9, .025, .08, sx * Wd / 2 * hx * .92, hy - hh * .5 - .02, fz(hy - hh * .5) + .02, 0xbfe8ff, 0x9fd8ff); d2.castShadow = false;
     }
@@ -391,7 +458,7 @@ export function buildCar(d, col, st, opts = {}) {
     for (const sx of [-1, 1]) { const ep = new T.Mesh(new T.BoxGeometry(.04, .22, .5), dark); ep.position.set(sx * Wd * .48, -.04, 0); foil.add(ep); M(.05, wy - deck, .08, sx * Wd * .28, deck + (wy - deck) / 2, wz2 + .05, dark); }
     extra.aero = foil;
   }
-  if (d.rally && !profileY?.custom) {
+  if (d.id === 'rally' && !profileY?.custom) {
     const roofY = profileY ? Math.max(...profileY.cab.map(p => p[1])) : 1.3;
     M(.5, .12, .6, 0, roofY + .06, -Ln * .02, dark);
     for (const x of [-.45, -.15, .15, .45]) B(new T.CylinderGeometry(.12, .12, .1, 14).rotateX(Math.PI / 2), x, profY(profileY.body, .85) + .12, Ln * .44, head);
@@ -404,7 +471,9 @@ export function buildCar(d, col, st, opts = {}) {
   const ws = profileY || {};
   const wr = monster ? .95 : ws.wr || .4, ww = monster ? .75 : ws.ww || .38, wy = wr;
   const wzF = profileY ? (profileY.wb ?? .64) * Ln / 2 : .32 * Ln;
-  const rimMat = d.rally && !ws.custom ? new T.MeshStandardMaterial({ color: 0xf2f2f2, metalness: .3, roughness: .4 }) : ws.rim === 'dark' ? new T.MeshStandardMaterial({ color: 0x24272c, metalness: .7, roughness: .35 }) : ws.rim === 'white' ? new T.MeshStandardMaterial({ color: 0xf2f2f2, metalness: .3, roughness: .4 }) : chrome;
+  const skin = opts.skin ? (typeof opts.skin === 'string' ? skinById(opts.skin) : opts.skin) : null;
+  const rimMat0 = d.rally && !ws.custom ? new T.MeshStandardMaterial({ color: 0xf2f2f2, metalness: .3, roughness: .4 }) : ws.rim === 'dark' ? new T.MeshStandardMaterial({ color: 0x24272c, metalness: .7, roughness: .35 }) : ws.rim === 'white' ? new T.MeshStandardMaterial({ color: 0xf2f2f2, metalness: .3, roughness: .4 }) : chrome;
+  const rimMat = skin && skin.car === d.id && skin.wheel ? new T.MeshStandardMaterial(skin.wheel === 'gold' ? { color: 0xd9a82b, metalness: .95, roughness: .25 } : skin.wheel === 'chrome' ? { color: 0xe8edf2, metalness: 1, roughness: .12 } : { color: st, metalness: .6, roughness: .3 }) : rimMat0;
   for (const sx of [-1, 1]) for (const zs of [-1, 1]) {
     const pv = new T.Group();
     pv.position.set(sx * (monster ? Wd * .58 : profileY ? Wd / 2 - ww * .42 : Wd / 2 + .02), wy, zs * wzF);
@@ -416,12 +485,15 @@ export function buildCar(d, col, st, opts = {}) {
   const sh = new T.Mesh(new T.PlaneGeometry(Wd * 1.6, Ln * 1.2).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: shadowTex(), transparent: true, depthWrite: false }));
   sh.position.y = .06; sh.renderOrder = -1; root.add(sh);
 
-  root.userData = { body, wheels, steer, paint, stripe, tail, head, extra, wheelR: wr, lift, flaps: [], aero: extra.aero || null, len: Ln, wd: Wd, height: monster ? 2.8 : 1.5, exhaustZ: -Ln / 2 - .1, exhaustY: monster ? .9 + lift : .32 };
+  const sk = skin && skin.car === d.id ? applySkin(root, body, d, { paint, stripe, dark, head, Wd, Ln }, skin) : {};
+  root.userData = { glow: sk.glow || null, rimAccent: skin && skin.wheel === 'accent' && skin.car === d.id ? rimMat : null, skinId: skin ? skin.id : null, body, wheels, steer, paint, stripe, tail, head, extra, wheelR: wr, lift, flaps: [], aero: extra.aero || null, len: Ln, wd: Wd, height: monster ? 2.8 : 1.5, exhaustZ: -Ln / 2 - .1, exhaustY: monster ? .9 + lift : .32 };
   return root;
 }
 
 export function repaint(car, col, st) {
   const u = car.userData; u.paint.color.set(col); u.stripe.color.set(st);
+  if (u.glow) u.glow.color.set(st);
+  if (u.rimAccent) u.rimAccent.color.set(st);
 }
 
 export function ghostify(car) {

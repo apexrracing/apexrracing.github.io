@@ -1,14 +1,15 @@
 // Entry point: renderer, main loop, app state machine, rewards & achievements.
 import * as THREE from 'three';
 import { missionsAfterRace } from './missions.js';
-import { CARS, TRACKS, CUPS, POINTS, DIFFICULTY, ACHIEVEMENTS, badgeHtml, BOT_COLORS, levelReward } from './config.js';
-import { profile, save, saveNow, level, upgradesOf, paintOf, unlock, payLevels } from './save.js';
+import { CARS, TRACKS, CUPS, POINTS, DIFFICULTY, ACHIEVEMENTS, badgeHtml, BOT_COLORS, levelReward, SKINS } from './config.js';
+import { profile, save, saveNow, level, upgradesOf, paintOf, unlock, payLevels, grantSkin } from './save.js';
 import { initInput, pollInput, endFrame, pausePressed, isTouchDevice, setupTouch, resetTouch, touchMap, keyPressed, KEY_HELP } from './input.js';
 import { initAudio, setVolumes, suspendAudio, sfx, music } from './audio.js';
 import { Race } from './race.js';
 import { Menu } from './menu.js';
 import { lockZoom, fsApi, isFullscreen, enterFullscreen } from './fullscreen.js';
 import { net } from './net.js';
+import { EVENTS, dayKey, addDays, goalMet, streakBonus } from './events.js';
 import { initCloud, cloud } from './cloud.js';
 import { $, clamp, fmtTime, ordinal, fmtNum, rnd } from './utils.js';
 
@@ -162,14 +163,13 @@ function onRaceEnd(res) {
     if (res.mode === 'drift') P.stats.driftBest = Math.max(P.stats.driftBest || 0, res.drift[0] || 0);
     P.stats.km += res.distance / 1000;
     // achievements
-    const racing = res.mode === 'race' || res.mode === 'f1' || res.mode === 'items' || res.mode === 'elim';
+    const racing = res.mode === 'race' || res.mode === 'f1' || res.mode === 'skill' || res.mode === 'items';
     if (racing && me.pos === 1) {
       app.achieve('first_win');
       if (TRACKS[cfg.track]?.id === 'moon') app.achieve('moonshot');
       if (me.dmg < 5) app.achieve('flawless');
       if (me.lastAfterLap1) app.achieve('comeback');
       if (cfg.diff === 3) app.achieve('insane_win');
-      if (res.mode === 'elim') app.achieve('eliminator');
     }
     if (P.stats.podiums >= 5) app.achieve('podium5');
     if ((P.stats.missileHits || 0) >= 5) app.achieve('missile5');
@@ -192,6 +192,25 @@ function onRaceEnd(res) {
         if (myPos <= 3) { const prize = Math.round(cup.prize * [1, .5, .25][myPos - 1]); P.credits += prize; out.cupDone.prize = prize; }
         if (myPos === 1) app.achieve('cup_' + cup.id);
         P.career = null;
+      }
+    }
+  }
+  // daily event: the goal pays once per day, the streak adds to the credits
+  if (cfg.event && !res.split && !res.online && me && Number.isInteger(cfg.eventIdx) && EVENTS[cfg.eventIdx]) {
+    const EV = P.events, key = cfg.eventKey || dayKey(), ev = EVENTS[cfg.eventIdx];
+    if (EV.done[key] == null) {
+      const ok = goalMet(ev.goal, res, me);
+      out.event = { ev, ok, lines: [] };
+      if (ok) {
+        EV.streak = EV.last === addDays(key, -1) ? EV.streak + 1 : 1; EV.last = key; EV.done[key] = me.pos;
+        for (const k of Object.keys(EV.done)) if (k < addDays(key, -60)) delete EV.done[k];
+        const bonus = streakBonus(EV.streak - 1), r = ev.reward, cr = Math.round(r.cr * (1 + bonus));
+        P.credits += cr; P.xp += r.xp; out.credits += cr; out.xp += r.xp;
+        out.event.lines.push('+₵' + fmtNum(cr) + (bonus ? ` (streak +${Math.round(bonus * 100)}%)` : ''), '+' + r.xp + ' XP', '🔥 streak ' + EV.streak);
+        if (r.skin && grantSkin(r.skin)) { const k = SKINS.find(x => x.id === r.skin); out.event.lines.push('🎨 skin: ' + k.n); P.skinSel[k.car] = P.skinSel[k.car] || k.id; }
+        if (r.car && !P.owned.includes(r.car)) { P.owned.push(r.car); out.event.lines.push('🚗 car: ' + CARS.find(c => c.id === r.car).n); }
+        for (const t of r.tracks || []) if (!EV.tracks.includes(t)) { EV.tracks.push(t); out.event.lines.push('🏁 track unlocked: ' + TRACKS.find(x => x.id === t).n); }
+        sfx.achievement(); globalToast('📅', 'EVENT COMPLETE', out.event.lines.join(' · '));
       }
     }
   }

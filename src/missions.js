@@ -8,7 +8,7 @@ import { profile, level, levelXp, save } from './save.js';
 
 export const MISSION_LVL = 5, PER_LEVEL = 5, MISSION_SHARE = .6;
 const OPEN_TRACKS = TRACKS.map((t, i) => ({ t, i })).filter(x => !x.t.lock);
-const RACING = m => m === 'race' || m === 'f1' || m === 'items' || m === 'elim';
+const RACING = m => m === 'race' || m === 'f1' || m === 'skill' || m === 'items';
 
 // mission templates: n = target, ev(e) = progress this race gives (e = race summary)
 const POOL = {
@@ -19,7 +19,7 @@ const POOL = {
   drift: L => { const x = Math.round((15000 + L * 1200) / 1000) * 1000; return { n: 1, d: () => `Score ${x.toLocaleString('en-US')} in one Drift Attack`, ev: e => e.mode === 'drift' && e.drift >= x ? 1 : 0 }; },
   km: L => ({ n: 5 + Math.floor(L / 5) * 2, d: n => `Drive ${n} km`, unit: 'km', ev: e => e.mode !== 'tutorial' ? e.km : 0 }),
   missiles: L => ({ n: 2 + Math.floor(L / 15), d: n => `Hit ${n} rivals with missiles (Power-ups)`, ev: e => e.missiles }),
-  elim: () => ({ n: 1, d: () => 'Finish an Elimination race in the top 3', ev: e => e.mode === 'elim' && e.pos <= 3 ? 1 : 0 }),
+  pwr: () => ({ n: 1, d: () => 'Finish a Power-ups race in the top 3', ev: e => e.mode === 'items' && e.pos <= 3 ? 1 : 0 }),
   trial: () => ({ n: 1, d: () => 'Set a lap in Time Trial', ev: e => e.mode === 'trial' ? 1 : 0 }),
   clean: () => ({ n: 1, d: () => 'Finish a race in the top 5 with under 10% damage', ev: e => RACING(e.mode) && e.pos <= 5 && e.dmg < 10 ? 1 : 0 }),
   hard: () => ({ n: 1, d: () => `Finish in the top 3 on ${DIFFICULTY[2].n} or ${DIFFICULTY[3].n}`, ev: e => RACING(e.mode) && !e.online && e.diff >= 2 && e.pos <= 3 ? 1 : 0 }),

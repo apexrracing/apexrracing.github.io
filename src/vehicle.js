@@ -1,5 +1,5 @@
 // Arcade vehicle physics + per-car race state and mesh syncing.
-import { PHYS } from './config.js';
+import { PHYS, SKILL_MAX, COMPOUNDS, HULL_REPAIR_PER_KM, HULL_REPAIR_AFTER } from './config.js';
 import { clamp, wrapAngle, rnd } from './utils.js';
 import { buildCar } from './carModels.js';
 
@@ -23,18 +23,26 @@ export class Car {
     this.nitroPower = 1 + .14 * up.nitro;
     this.nitroDur = 2.6 * (1 + .15 * up.nitro);
     this.wear = 1 - .12 * up.tires;
+    this.dr = def.dr; this.sameCar = false;
     this.radius = Math.max(def.wd, 2) * .55;
     this.halfLen = def.len * .5;
-    this.mesh = buildCar(def, o.color, o.stripe, { number: o.number });
+    this.mesh = buildCar(def, o.color, o.stripe, { number: o.number, skin: o.skin });
     this.u = this.mesh.userData;
     this.reset();
+  }
+  // SKILL mode: every car gets the same attributes (50-100% of the best value in the game), only the looks differ
+  applySkill(sk) {
+    const f = k => Math.max(.5, Math.min(1, (+sk[k] || 75) / 100));
+    this.pw = SKILL_MAX.acc * f('acc'); this.vmax = SKILL_MAX.spd * f('spd'); this.grip = SKILL_MAX.grip * f('grip');
+    this.ds = SKILL_MAX.aero * f('aero'); this.dr = SKILL_MAX.drift * f('drift'); this.armor = SKILL_MAX.tough * f('tough');
+    this.mass = 1; this.nitroPower = 1; this.nitroDur = 2.6; this.wear = 1; this.sameCar = true;
   }
   reset() {
     Object.assign(this, {
       x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, h: 0, yawRate: 0, steer: 0, vf: 0, vl: 0, sp: 0, af: 0, al: 0,
       ctl: { steer: 0, throttle: 0, brake: 0, drift: 0, nitro: 0, item: 0 },
       nitro: .35, nitroOn: false, boostT: 0, boostKind: '', drifting: false, driftDir: 0, driftT: 0, driftLevel: 0, driftCharge: 0,
-      hp: PHYS.MAX_HP, fuel: 100, tire: 100, dmgTaken: 0,
+      hp: PHYS.MAX_HP, fuel: 100, tire: 100, dmgTaken: 0, compound: 'M', nextCompound: 'M', cleanD: 0,
       li: 0, lt: 0, lat: 0, lap: 0, lapStart: 0, best: Infinity, last: Infinity, prog: 0, finished: false, finishTime: 0, eliminated: false,
       air: false, airT: 0, airMax: 0, spinT: 0, shieldT: 0, slowT: 0, dead: 0, inv: 0, draftT: 0, drafting: false,
       inPit: false, pitService: 0, wrongT: 0, slip: 0, offroad: false, wallHitT: 0, item: null, itemAnim: 0,
@@ -84,13 +92,13 @@ export class Car {
     const inPitLane = T.pitBlend[this.li] > .3 && this.lat > T.pitDivider - .2;
     this.offroad = !inPitLane && Math.abs(this.lat - T.branchC(this.li, this.lat)) > edge;
     const gravel = T.grip < .9 && !T.def.theme.includes('arctic');
-    const sf = this.offroad ? 0 : T.surf(this.li, this.lat), dirtProof = this.def.rally || this.def.shape === 'monster';
+    const sf = this.offroad ? 0 : T.surf(this.li, this.lat), dirtProof = !this.sameCar && (this.def.rally || this.def.shape === 'monster');
     this.rough = !!(sf & 1); this.driftZone = !!(sf & 2);
     // the run-off beside the road drives like the road itself (only gravel routes are rough)
     const surf = this.rough ? (dirtProof ? 1.02 : .8) : 1;
-    const terrainBonus = (this.def.rally && T.grip < 1) ? 1.22 : (this.def.shape === 'monster' && gravel ? 1.12 : 1);
+    const terrainBonus = this.sameCar ? 1 : (this.def.rally && T.grip < 1) ? 1.22 : (this.def.shape === 'monster' && gravel ? 1.12 : 1);
     const tireF = env.wear ? .55 + .45 * Math.pow(tw, .8) : 1;
-    const gripM = this.grip * T.grip * env.gripMul * tireF * surf * terrainBonus * (env.assist && !this.isAI ? 1.08 : 1);
+    const gripM = this.grip * T.grip * env.gripMul * tireF * (env.wear ? COMPOUNDS[this.compound].grip : 1) * surf * terrainBonus * (env.assist && !this.isAI ? 1.08 : 1);
 
     // engine & boosts
     const nitroWant = c.nitro && this.nitro > 0 && canDrive && !this.spinT;
@@ -132,7 +140,7 @@ export class Car {
     if (this.drifting) {
       const into = this.steer * this.driftDir;
       this.driftT += dt;
-      this.driftCharge += dt * (.65 + .55 * Math.max(0, into)) * this.def.dr * (this.driftZone ? 1.9 : 1);
+      this.driftCharge += dt * (.65 + .55 * Math.max(0, into)) * this.dr * (this.driftZone ? 1.9 : 1);
       let lvl = 0; for (let k = 1; k <= 3; k++) if (this.driftCharge >= DRIFT_LEVEL_T[k]) lvl = k;
       if (lvl > this.driftLevel) { this.driftLevel = lvl; if (this.onDriftLevel) this.onDriftLevel(this, lvl); }
       // drifting fills the nitro tank (more the deeper the drift), and releasing a charged drift
@@ -153,7 +161,7 @@ export class Car {
     const aero = G * (this.air ? 1 : Math.sqrt(this.load)) + this.ds * sp * sp * 1.1;
     let am = gripM * aero;
     let latGrip = am;
-    if (this.drifting) latGrip *= .5 / Math.sqrt(this.def.dr);
+    if (this.drifting) latGrip *= .5 / Math.sqrt(this.dr);
     else if (c.drift && canDrive) latGrip *= .62;
     if (this.spinT > 0) latGrip *= .25;
     // braking and turning together costs only a little grip, and the yaw limit follows the grip that is really
@@ -173,7 +181,7 @@ export class Car {
     target = clamp(target, -lim, lim);
     if (this.drifting) {
       const into = this.steer * this.driftDir;
-      target = -this.driftDir * (.42 + .5 * (into + 1) / 2 + .15 * this.def.dr) * Math.min(1.25, sp / 22) * (sp > 0 ? 1.0 : 0);
+      target = -this.driftDir * (.42 + .5 * (into + 1) / 2 + .15 * this.dr) * Math.min(1.25, sp / 22) * (sp > 0 ? 1.0 : 0);
       target += -clamp(vl / Math.max(vf, 6), -1, 1) * .6;
     } else if (vf > 0) {
       target += -clamp(vl / Math.max(vf, 6), -1, 1) * (2.9 + 1.6 * brake); // the car straightens itself out of a slide, harder under braking
@@ -200,7 +208,14 @@ export class Car {
     if (env.wear && canDrive) {
       // a full tank lasts env.fuelRange metres flat out (3.5 laps at a typical throttle; less throttle burns less)
       this.fuel = Math.max(0, this.fuel - Math.abs(vf) * dt * (100 / env.fuelRange) * (.35 + .65 * throttle));
-      this.tire = Math.max(0, this.tire - dt * (Math.abs(al) * .022 + brake * .12 * (vf > 5) + (this.drifting ? .5 : 0)) * this.wear * env.wearRate);
+      // tyre wear is per kilometre, whatever the track: the compound sets the rate, hard cornering and braking raise it
+      const inten = clamp((Math.abs(al) * .022 + brake * .12 * (vf > 5) + (this.drifting ? .5 : 0)) / .12, .2, 4);
+      this.tire = Math.max(0, this.tire - Math.abs(vf) * dt / 1000 * COMPOUNDS[this.compound].wear * inten * this.wear);
+    }
+    // hull: a car that keeps clear of walls and rivals slowly repairs itself with distance
+    if (canDrive && !env.noDamage) {
+      this.cleanD += Math.abs(vf) * dt;
+      if (this.cleanD > HULL_REPAIR_AFTER && this.hp < PHYS.MAX_HP) this.hp = Math.min(PHYS.MAX_HP, this.hp + Math.abs(vf) * dt / 1000 * HULL_REPAIR_PER_KM);
     }
 
     // locate on track & handle walls
@@ -337,6 +352,7 @@ export class Car {
     if (this.inv > 0 || this.dead > 0 || this.shieldT > 0 || this.finished || !env.started || env.noDamage) return;
     const dmg = v / (env.lifeFactor || 1);
     this.hp = Math.max(0, this.hp - dmg); this.dmgTaken += dmg;
+    if (dmg > .05) this.cleanD = 0;
   }
 
   respawnAt(T, i) {

@@ -20,7 +20,7 @@ export const safeName = n => String(n || 'Driver').replace(/[<>&"'`\\]/g, '').tr
 const safeColor = (c, d) => /^#[0-9a-f]{6}$/i.test(c || '') ? c : d;
 const safeUp = u => { const o = {}; for (const k of ['engine', 'tires', 'nitro', 'armor', 'aero']) o[k] = Math.max(0, Math.min(3, Math.round(+(u && u[k]) || 0))); return o; };
 const safeBadges = b => (Array.isArray(b) ? b : []).filter(x => typeof x === 'string' && /^[a-z0-9_]{1,16}$/.test(x)).slice(0, 3);
-export const safeCar = c => ({ carId: String((c && c.carId) || '').slice(0, 24), color: safeColor(c && c.color, '#d8262f'), stripe: safeColor(c && c.stripe, '#ffffff'), upgrades: safeUp(c && c.upgrades) });
+export const safeCar = c => ({ carId: String((c && c.carId) || '').slice(0, 24), color: safeColor(c && c.color, '#d8262f'), stripe: safeColor(c && c.stripe, '#ffffff'), skin: /^[a-z0-9_]{0,16}$/.test(String(c && c.skin || '')) ? String((c && c.skin) || '') : '', upgrades: safeUp(c && c.upgrades) });
 const safePlayer = p => ({ id: String(p.id), name: safeName(p.name), b: safeBadges(p.b), car: safeCar(p.car), status: p.status === 'race' ? 'race' : 'lobby', host: !!p.host, away: !!p.away });
 
 // A dropped WebRTC link often comes back by itself (Wi-Fi blip, a busy PC while a track
@@ -59,6 +59,7 @@ export class NetLobby {
     this.banned = new Set(); // peers the host removed from this lobby
     this.needKey = ''; this.needSame = 0;
     this.needs = new Map(); // host: guest → set of players it can only hear through the host
+    this.suggestions = []; // host: pending suggestions from guests { id, name, patch, at }
   }
 
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
@@ -75,7 +76,7 @@ export class NetLobby {
     this.info = info; // { name, car: { carId, color, stripe, upgrades } }
     const room = this.room = joinRoom({ appId: APP_ID, password: 'apex:' + code, identity: 'none', maxUsers: MAX_PLAYERS, relayConfig: { urls: RELAYS }, ...(TURN.length ? { turnConfig: TURN } : {}), ...(FORCE_TURN ? { rtcConfig: { iceTransportPolicy: 'relay' } } : {}) }, 'lobby-' + code);
     const act = n => room.makeAction(n);
-    this.a = { lobby: act('lobby'), hello: act('hello'), full: act('full'), start: act('start'), st: act('st'), ev: act('ev'), ping: act('ping'), pong: act('pong'), bye: act('bye'), kick: act('kick'), need: act('need'), fw: act('fw') };
+    this.a = { lobby: act('lobby'), hello: act('hello'), full: act('full'), start: act('start'), st: act('st'), ev: act('ev'), ping: act('ping'), pong: act('pong'), bye: act('bye'), kick: act('kick'), need: act('need'), fw: act('fw'), sug: act('sug') };
     const self = await room.getSelf();
     if (this.room !== room) return; // closed while connecting
     this.selfId = self.peerId;
@@ -109,6 +110,8 @@ export class NetLobby {
       if (d.k === 'st') this.raceHandlers?.state(d.d, d.f);
       else if (d.k === 'ev') this.raceHandlers?.event(d.d, d.f);
     });
+    // a guest suggests a change to the race settings: the host sees it and accepts or dismisses it
+    this.a.sug.onMessage((d, { peerId }) => this.gotSuggest(d, peerId));
     // the host removed us (only the host can, or whoever answers while we are still joining)
     this.a.kick.onMessage((_, { peerId }) => {
       if (this.isHost || (this.hostId ? peerId !== this.hostId : this.status !== 'connecting')) return;
@@ -170,7 +173,7 @@ export class NetLobby {
       // tell everyone this is a real goodbye, then leave
       Promise.race([bye ? bye.send({}).catch(() => {}) : null, new Promise(res => setTimeout(res, 300))]).finally(() => r.leave().catch(() => {}));
     }
-    this.players = []; this.hostId = null; this.selfId = null; this.status = 'closed'; this.raceHandlers = null;
+    this.players = []; this.hostId = null; this.selfId = null; this.status = 'closed'; this.raceHandlers = null; this.suggestions = [];
     this.offset = 0; this.bestRtt = Infinity;
     if (!silent) this.emit('update');
   }
@@ -257,6 +260,7 @@ export class NetLobby {
     if (this.isHost) {
       this.needs.delete(peerId);
       const p = this.players.find(x => x.id === peerId);
+      this.suggestions = this.suggestions.filter(x => x.id !== peerId);
       if (p) { this.players = this.players.filter(x => x !== p); this.emit('left', p); this.broadcastLobby(); }
     }
   }
@@ -264,7 +268,7 @@ export class NetLobby {
   // host only: remove a player from the lobby (they cannot rejoin this lobby code)
   kick(peerId) {
     if (!this.isHost || peerId === this.selfId || !this.a) return;
-    this.banned.add(peerId); this.needs.delete(peerId);
+    this.banned.add(peerId); this.needs.delete(peerId); this.suggestions = this.suggestions.filter(x => x.id !== peerId);
     this.a.kick.send({}, { target: peerId }).catch(() => {});
     const t = this.lost.get(peerId); if (t) { clearTimeout(t); this.lost.delete(peerId); }
     this.raceHandlers?.left(peerId, false);
@@ -278,6 +282,44 @@ export class NetLobby {
   setStatus(s) { const m = this.me(); if (m) m.status = s; this.pushMe(); }
   pushMe() { if (this.isHost) this.broadcastLobby(); else if (this.hostId) this.sendHello(this.hostId); this.emit('update'); }
   setSettings(s) { if (!this.isHost) return; this.settings = { ...this.settings, ...s }; this.broadcastLobby(); }
+
+  // ── suggestions: a guest asks the host to change a setting ──
+  // only plain values of the known settings get through; the host still has to accept each one
+  static cleanPatch(d) {
+    const o = {}, n = (v, a, b) => Number.isFinite(+v) ? Math.max(a, Math.min(b, Math.round(+v))) : null;
+    if (!d || typeof d !== 'object') return o;
+    if (['race', 'f1', 'items', 'skill'].includes(d.mode)) o.mode = d.mode;
+    if (n(d.track, 0, 99) != null) o.track = n(d.track, 0, 99);
+    if (n(d.laps, 1, 10) != null) o.laps = n(d.laps, 1, 10);
+    if (n(d.bots, 0, 8) != null) o.bots = n(d.bots, 0, 8);
+    if (n(d.diff, 0, 3) != null) o.diff = n(d.diff, 0, 3);
+    if (typeof d.weather === 'string' && /^[a-z]{2,8}$/.test(d.weather)) o.weather = d.weather;
+    if (typeof d.wear === 'boolean') o.wear = d.wear;
+    if (typeof d.xl === 'boolean') o.xl = d.xl;
+    if (d.skill && typeof d.skill === 'object') {
+      const sk = {};
+      for (const k of ['spd', 'acc', 'grip', 'aero', 'drift', 'tough']) if (n(d.skill[k], 50, 100) != null) sk[k] = n(d.skill[k], 50, 100);
+      if (Object.keys(sk).length) o.skill = sk;
+    }
+    return o;
+  }
+  suggest(patch) {
+    if (this.isHost || !this.hostId || !this.a || this.status !== 'lobby') return false;
+    const p = NetLobby.cleanPatch(patch); if (!Object.keys(p).length) return false;
+    this.a.sug.send(p, { target: this.hostId }).catch(() => {});
+    return true;
+  }
+  gotSuggest(d, peerId) {
+    if (!this.isHost || this.banned.has(peerId) || this.status !== 'lobby') return;
+    const pl = this.players.find(x => x.id === peerId); if (!pl) return;
+    const patch = NetLobby.cleanPatch(d); const keys = Object.keys(patch); if (!keys.length) return;
+    // a newer suggestion from the same player for the same setting replaces the older one
+    this.suggestions = this.suggestions.filter(s => !(s.id === peerId && keys.some(k => k in s.patch))).slice(-11);
+    const s = { id: peerId, name: pl.name, patch, at: Date.now() };
+    this.suggestions.push(s);
+    this.emit('suggest', s); this.emit('update');
+  }
+  dropSuggestion(s) { this.suggestions = this.suggestions.filter(x => x !== s); this.emit('update'); }
 
   // ── host relay ──
   // guest: tell the host which players we can't hear directly (none → the host stops relaying)

@@ -1,14 +1,15 @@
 // All front-end screens plus the 3D showroom that sits behind them.
 import * as THREE from 'three';
-import { CARS, TRACKS, THEMES, CUPS, DIFFICULTY, UPGRADES, ACHIEVEMENTS, BOT_COLORS, POINTS, MAX_BOTS, botName, MAX_LEVEL, PAINT_LVL, levelReward, BADGES, MAX_BADGES, badgeHtml, badgesHtml, NAME_FREE, NAME_COST } from './config.js';
+import { CARS, TRACKS, THEMES, CUPS, DIFFICULTY, UPGRADES, ACHIEVEMENTS, BOT_COLORS, POINTS, MAX_BOTS, botName, MAX_LEVEL, PAINT_LVL, levelReward, BADGES, MAX_BADGES, badgeHtml, badgesHtml, NAME_FREE, NAME_COST, XL_SCALE, trackDef, trackKey, SKINS, skinById, skinsOf, SKILL_KEYS, SKILL_DEFAULT } from './config.js';
 import { buildTrack } from './track.js';
 import { drawTrack, fitTrack, trackStats, legendHtml } from './mapdraw.js';
 import { buildCar, repaint, disposeCar } from './carModels.js';
 import { getEnvMap } from './world.js';
-import { profile, save, saveNow, level, levelXp, upgradesOf, paintOf, resetProfile, owns, cupOpen, trackOpen, isFull, carLevelOk, ownerTier, setMode, redeem, badgeOk, myBadges, toggleBadge, nickCost, renameNick } from './save.js';
+import { profile, save, saveNow, level, levelXp, upgradesOf, paintOf, skinOf, ownsSkin, grantSkin, resetProfile, owns, cupOpen, trackOpen, isFull, carLevelOk, ownerTier, setMode, redeem, badgeOk, myBadges, toggleBadge, nickCost, renameNick } from './save.js';
 import { tryCode, calibAvailable } from './calib.js';
 import { missionBoard, missionsOpen, openMissionCount, MISSION_LVL, PER_LEVEL, MISSION_SHARE } from './missions.js';
 import { initAudio, sfx, music } from './audio.js';
+import { EVENTS, EVENT_DAYS, dayKey, eventOn, eventIndex, addDays, eventDate, msToMidnight, goalText, eventCfg, streakBonus, STREAK_MAX } from './events.js';
 import { keyPressed, anyPadPressed, KEY_HELP, isTouchDevice } from './input.js';
 import { $, clamp, fmtTime, ordinal, fmtNum, rnd } from './utils.js';
 import { fsApi, isFullscreen, isStandalone, isIOS, toggleFullscreen } from './fullscreen.js';
@@ -71,7 +72,7 @@ export class Menu {
       if (d) { e.preventDefault(); st.scrollLeft += d * (e.deltaMode === 1 ? 40 : 1); }
     }, { passive: false });
     this.ui.addEventListener('pointerdown', e => { if (e.target.closest('[data-drag]')) { e.preventDefault(); this.pickerDrag(e); } });
-    this.ui.addEventListener('change', e => { if (e.target.classList.contains('cp-hex')) this.pickerApply(true); if (e.target.id === 'onick') this.nickChanged(); });
+    this.ui.addEventListener('change', e => { if (e.target.classList.contains('cp-hex')) this.pickerApply(true); if (e.target.id === 'onick') this.nickChanged(); if (e.target.dataset.sk) this.lobbyChange({ skill: { [e.target.dataset.sk]: +e.target.value } }); });
     this.ui.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'ocode') { e.preventDefault(); e.stopPropagation(); this.joinLobby(); } });
     net.on((k, d) => this.onNet(k, d));
     this.pendingJoin = cleanCode(new URLSearchParams(location.search).get('join'));
@@ -110,18 +111,20 @@ export class Menu {
     addEventListener('pointermove', e => { if (down && this.app.state !== 'race') { this.camTarget -= (e.clientX - lx) * .008; lx = e.clientX; this.drag = 2; } });
     this.resize();
   }
-  showCar(id, paint) {
-    const key = id + paint.c + paint.s;
+  showCar(id, paint, skin = skinOf(id)) {
+    const key = id + paint.c + paint.s + skin;
     if (this.carKey === key) return;
-    if (this.car && this.carId === id) { repaint(this.car, paint.c, paint.s); this.carKey = key; return; }
+    if (this.car && this.carId === id && this.carSkin === skin) { repaint(this.car, paint.c, paint.s); this.carKey = key; return; }
     if (this.car) { this.turn.remove(this.car); disposeCar(this.car); }
     const d = CARS.find(c => c.id === id);
-    this.car = buildCar(d, paint.c, paint.s, { number: 7 }); this.car.position.y = .14;
+    this.car = buildCar(d, paint.c, paint.s, { number: 7, skin }); this.car.position.y = .14; this.carSkin = skin;
     this.car.traverse(o => { if (o.isMesh) o.castShadow = true; });
     this.turn.add(this.car); this.carId = id; this.carKey = key;
     this.big = d.shape === 'monster';
   }
   update(dt) {
+    this.evT = (this.evT || 0) + dt;
+    if (this.evT > 1) { this.evT = 0; const el = this.screen === 'events' && this.ui.querySelector('[data-evcd]'); if (el) { el.textContent = this.evCountdown(); if (!this.evDay) this.evDay = dayKey(); else if (this.evDay !== dayKey()) { this.evDay = dayKey(); this.show('events'); } } }
     if (this.drag > 0) this.drag -= dt; else this.camTarget += dt * .25;
     this.camA += (this.camTarget - this.camA) * Math.min(1, dt * 6);
     this.offset += (this.offsetT - this.offset) * Math.min(1, dt * 5);
@@ -169,9 +172,9 @@ export class Menu {
   }
 
   // ── helpers ──
-  trackFor(i) { return this.trackCache[i] ||= buildTrack(TRACKS[i]); }
-  thumb(id, c, s) {
-    const key = id + c + s; if (this.thumbCache[key]) return this.thumbCache[key];
+  trackFor(i, xl = false) { xl = !!(xl && TRACKS[i] && TRACKS[i].gp); return this.trackCache[i + (xl ? 'x' : '')] ||= buildTrack(trackDef(i, xl)); }
+  thumb(id, c, s, skin = skinOf(id)) {
+    const key = id + c + s + skin; if (this.thumbCache[key]) return this.thumbCache[key];
     if (!this.tr) {
       this.tr = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); this.tr.setPixelRatio(1); this.tr.setSize(240, 132);
       this.tr.toneMapping = T.ACESFilmicToneMapping; this.tr.outputColorSpace = T.SRGBColorSpace;
@@ -181,7 +184,7 @@ export class Menu {
     }
     const d = CARS.find(x => x.id === id), big = d.shape === 'monster';
     if (big) { this.tc.position.set(8.6, 4.8, 10); this.tc.lookAt(0, 1.3, 0); } else { this.tc.position.set(6.6, 3, 7.4); this.tc.lookAt(0, .55, 0); }
-    const m = buildCar(d, c, s); this.ts.add(m); this.tr.render(this.ts, this.tc);
+    const m = buildCar(d, c, s, { skin }); this.ts.add(m); this.tr.render(this.ts, this.tc);
     const url = this.tr.domElement.toDataURL('image/png'); this.ts.remove(m); disposeCar(m);
     return this.thumbCache[key] = url;
   }
@@ -210,7 +213,7 @@ export class Menu {
   }
   playerCfg(slot = 1, cupCar = null) {
     const P = this.P, id = cupCar || (slot === 2 ? P.car2 : P.car), p = cupCar ? { c: CARS.find(c => c.id === cupCar).c, s: CARS.find(c => c.id === cupCar).s } : paintOf(id);
-    return { carId: id, color: p.c, stripe: p.s, upgrades: cupCar ? {} : upgradesOf(id), name: slot === 2 ? 'P2' : (slot === 1 && this.params.kind === 'split' ? 'P1' : P.name) };
+    return { carId: id, color: p.c, stripe: p.s, skin: cupCar ? '' : skinOf(id), upgrades: cupCar ? {} : upgradesOf(id), name: slot === 2 ? 'P2' : (slot === 1 && this.params.kind === 'split' ? 'P1' : P.name) };
   }
   topbar(title, back = 'main') {
     const P = this.P, L = level(), x0 = levelXp(L), x1 = levelXp(L + 1);
@@ -229,7 +232,8 @@ export class Menu {
     if (name !== 'title' && !this.menuMusic) { music.play({ menu: true, bpm: 100, root: 45, scale: 'dorian', prog: 1, seed: 3 }); this.menuMusic = true; }
     const cupCar = name === 'cup' ? CUPS.find(c => c.id === params.id)?.car : null;
     const carForView = cupCar || (name === 'garage' ? (params.view || (params.slot === 2 ? P.car2 : P.car)) : P.car);
-    this.showCar(carForView, cupCar ? { c: CARS.find(c => c.id === cupCar).c, s: CARS.find(c => c.id === cupCar).s } : paintOf(carForView));
+    this.showCar(carForView, cupCar ? { c: CARS.find(c => c.id === cupCar).c, s: CARS.find(c => c.id === cupCar).s } : paintOf(carForView), cupCar ? '' : skinOf(carForView));
+    if (this.car) this.car.visible = name !== 'events'; // the event screen shows its own fixed car
     this.offsetT = { levels: 0, main: .18, garage: 0, title: 0, career: .0, cup: 0, quick: .25, online: .25 }[name] ?? 0;
     const html = this['scr_' + name](params);
     const cur = this.ui.firstElementChild;
@@ -260,10 +264,11 @@ export class Menu {
   }
 
   scr_main() {
-    const P = this.P, d = CARS.find(c => c.id === P.car);
+    const P = this.P, d = CARS.find(c => c.id === P.car), evDone = P.events.done[dayKey()] != null;
     const items = [
       ['🏆', 'CAREER', 'Win four championship cups and become a legend', 'go:career'],
-      ['🏁', 'QUICK RACE', 'Race, Elimination or Power-ups on any track', 'go:quick:quick'],
+      ['📅', 'DAILY EVENT', evDone ? 'Done for today · come back tomorrow' : `New today: ${eventOn().n}`, 'go:events'],
+      ['🏁', 'QUICK RACE', 'Race, F1 or Power-ups on any track', 'go:quick:quick'],
       ['⏱️', 'TIME TRIAL', 'Hot laps against your own ghost', 'go:quick:trial'],
       ['🌀', 'DRIFT ATTACK', 'Chain drifts for a high score', 'go:quick:drift'],
       ['🎮', 'SPLIT SCREEN', 'Two players, one screen', 'go:quick:split'],
@@ -277,6 +282,56 @@ export class Menu {
       <div class="mm-car"><small>YOUR CAR</small><b>${d.n}</b><small>${KEY_HELP.solo.split(' · ').slice(0, 5).join(' · ')}</small></div></div>`;
   }
 
+  // ── daily events ──
+  startEvent() {
+    const P = this.P, key = dayKey(), ev = eventOn(key), cfg = eventCfg(ev);
+    cfg.players = [this.playerCfg(1, ev.car)]; cfg.eventKey = key; cfg.eventIdx = eventIndex(key);
+    save(); this.app.startRace(cfg);
+  }
+  evReward(r, bonus = 0) {
+    const out = [`₵${fmtNum(Math.round(r.cr * (1 + bonus)))}`, `${fmtNum(r.xp)} XP`];
+    if (r.skin) { const k = skinById(r.skin); out.push(`🎨 ${k.n} skin (${CARS.find(c => c.id === k.car).n})`); }
+    if (r.car) out.push(`🚗 ${CARS.find(c => c.id === r.car).n}`);
+    for (const t of r.tracks || []) out.push(`🏁 ${TRACKS.find(x => x.id === t).n} unlocked for good`);
+    return out;
+  }
+  scr_events() {
+    const P = this.P, EV = P.events, key = dayKey(), idx = eventIndex(key), ev = EVENTS[idx], done = EV.done[key] != null;
+    const streak = EV.last === key ? EV.streak : EV.last === addDays(key, -1) ? EV.streak : 0;
+    const bonus = Math.min(STREAK_MAX, .1 * (done ? Math.max(0, streak - 1) : streak));
+    const ti = TRACKS.findIndex(t => t.id === ev.track), tr = TRACKS[ti], Tk = this.trackFor(ti, ev.xl), st = trackStats(Tk), car = CARS.find(c => c.id === ev.car);
+    const MODE = { race: ['RACE', 'Classic race to the flag'], f1: ['F1', 'No nitro, no drifting, no power-ups, no jump ramps'], items: ['POWER-UPS', 'Pick up missiles, oil, shields, turbos and more'], drift: ['DRIFT ATTACK', 'Chain drifts for the best lap score'] }[ev.mode];
+    const WX = { auto: ['TRACK DEFAULT', 'Whatever the track has'], clear: ['CLEAR', 'Dry, full grip'], rain: ['RAIN', 'Wet, 12% less grip'], snow: ['SNOW', 'Slippery'], night: ['NIGHT', 'Dark, use your lights'] }[ev.weather];
+    const DF = [['EASY', 'Relaxed rivals'], ['NORMAL', 'Fair rivals'], ['HARD', 'Fast, aggressive rivals'], ['INSANE', 'Rivals copy the best car on the grid, then go 4-9% faster']][ev.diff];
+    const tile = (l, v, sub, cls = '') => `<div class="evtile ${cls}"><small>${l}</small><b>${v}</b><span>${sub}</span></div>`;
+    const lapsTxt = ev.mode === 'drift' ? ev.laps + ' laps' : ev.laps + (ev.laps === 1 ? ' lap' : ' laps');
+    const grid = [
+      tile('TRACK', `${tr.gp ? '★ ' : ''}${tr.n}${ev.xl ? ' XL' : ''}`, `${st.km.toFixed(1)} km a lap${trackOpen(tr) ? '' : ' · 🔒 yours to try today'}`),
+      tile('MODE', MODE[0], MODE[1]),
+      tile('LAPS', lapsTxt, `${(st.km * ev.laps).toFixed(1)} km in total`),
+      tile('DIFFICULTY', DF[0], DF[1]),
+      tile('WEATHER', WX[0], WX[1]),
+      tile('RIVALS', ev.bots + ' cars', ev.mode === 'drift' ? 'Score is what counts' : 'AI drivers on the grid'),
+      tile('FUEL & TYRES', ev.wear ? 'ON' : 'OFF', ev.wear ? 'Pit stop needed · pick soft, medium or hard (keys 1-2-3)' : 'No wear, no pit stops'),
+      tile('GOAL', goalText(ev.goal), done ? '✔ done today' : 'Reach it to claim the reward', 'goal'),
+    ].join('');
+    const upcoming = Array.from({ length: 6 }, (_, k) => { const dk = addDays(key, k + 1), e = eventOn(dk), r = this.evReward(e.reward); return `<div class="evrow ${e.gold ? 'gold' : ''}"><b>${eventDate(dk)}</b><span><i>${e.n}</i><small>${TRACKS.find(t => t.id === e.track).n}${e.xl ? ' XL' : ''} · ${goalText(e.goal)} · ${CARS.find(c => c.id === e.car).n}</small></span><em>${r.slice(0, 1).concat(r.slice(2)).join(' · ')}</em></div>`; }).join('');
+    const days = EVENTS.map((e, k) => `<span class="evdot ${k === idx ? 'now' : ''} ${e.gold ? 'sp' : ''}" title="${k + 1}. ${e.n}">${k + 1}</span>`).join('');
+    this.after = () => { const cv = this.ui.querySelector('.evmap'); if (cv) this.drawTrack(cv, ti, 'big'); };
+    return `<div class="screen">${this.topbar('DAILY EVENT')}
+      <div class="cols evcols"><div class="panel glass evmain"><h2>TODAY · ${eventDate(key).toUpperCase()} · EVENT ${idx + 1} OF ${EVENT_DAYS}${ev.gold ? ' <span class="evspecial">GOLD DAY</span>' : ''}</h2>
+        <div class="evtitle">${ev.n}</div><div class="desc">${ev.d}</div>
+        <div class="evhero"><div class="evmapbox"><canvas class="evmap" width="480" height="260"></canvas></div>
+          <div class="evcar"><img src="${this.thumb(car.id, car.c, car.s, '')}"><small>FIXED CAR · SAME FOR EVERYONE</small><b>${car.n}</b><span>${car.d}</span></div></div>
+        <div class="evgrid">${grid}</div>
+        <div class="evgoal"><small>REWARD${bonus ? ` · +${Math.round(bonus * 100)}% STREAK BONUS` : ''}</small><b>${this.evReward(ev.reward, bonus).join('  ·  ')}</b></div>
+        <div class="evfoot"><div><small>STREAK</small><b>🔥 ${streak} day${streak === 1 ? '' : 's'}</b></div><div><small>NEXT EVENT IN</small><b data-evcd>${this.evCountdown()}</b></div></div>
+        ${done ? `<div class="desc" style="text-align:center;margin:10px 0">✔ Completed today (${ordinal(EV.done[key])}). Come back tomorrow for the next one. You can still race it for fun.</div>` : ''}
+        <div class="startbar"><button class="btn big ${done ? 'ghost' : ''}" data-act="evstart" data-primary>${done ? 'RACE AGAIN' : 'START EVENT'}</button></div></div>
+        <div class="panel glass evside"><h2>COMING UP</h2>${upcoming}<h2 style="margin-top:14px">${EVENT_DAYS}-DAY ROTA</h2><div class="evdots">${days}</div><div class="desc">Every car is fixed, so it is pure skill. Gold days (every fourth day) are the only ones that also give a skin, a car or a track. The rota repeats after day ${EVENT_DAYS}. Finish events on consecutive days to build a streak: +10% credits per day, up to +${STREAK_MAX * 100}%. Missed days are lost.</div></div></div></div>`;
+  }
+  evCountdown() { const t = Math.max(0, Math.floor(msToMidnight() / 1000)); const f = n => String(n).padStart(2, '0'); return `${f(Math.floor(t / 3600))}:${f(Math.floor(t % 3600 / 60))}:${f(t % 60)}`; }
+
   // quick race / trial / drift / split setup
   scr_quick(p) {
     const P = this.P, q = P.quick, kind = p.kind || 'quick';
@@ -286,21 +341,23 @@ export class Menu {
     const step = (label, key, v) => `<div class="row"><span>${label}</span><button class="stp" data-act="step:${key}:-1">−</button><b class="v">${v}</b><button class="stp" data-act="step:${key}:1">+</button></div>`;
     if (!TRACKS[q.track]) q.track = 0;
     const tr = TRACKS[q.track];
-    const best = P.laps[tr.id]?.t, bestDrift = P.drift[tr.id]?.s;
+    const xl = !!(q.xl && tr.gp), tkey = trackKey(tr, xl);
+    const best = P.laps[tkey]?.t, bestDrift = P.drift[tkey]?.s;
     let opts = '';
     if (kind === 'quick' || kind === 'split') {
-      opts += `<h2>MODE</h2>${seg('mode', [['race', 'RACE'], ['f1', 'F1'], ['elim', 'ELIMINATION'], ['items', 'POWER-UPS']], q.mode)}`;
-      opts += `<div class="desc">${{ race: 'Classic race to the flag.', f1: 'Pure racing: steering, gas and brake. No nitro, no drifting, no power-ups and no jump ramps. Grip and braking points decide it.', elim: 'Every 30 seconds the last car is knocked out. Survive!', items: 'Grab ? boxes for missiles, oil, shields, shockwaves, turbos, jumps, repairs, refuels and fresh tyres.' }[q.mode]}</div>`;
-      if (q.mode !== 'elim') opts += step('Laps', 'laps', q.laps);
+      opts += `<h2>MODE</h2>${seg('mode', [['race', 'RACE'], ['f1', 'F1'], ['items', 'POWER-UPS']], q.mode)}`;
+      opts += `<div class="desc">${{ race: 'Classic race to the flag.', f1: 'Pure racing: steering, gas and brake. No nitro, no drifting, no power-ups and no jump ramps. Grip and braking points decide it.', items: 'Grab ? boxes for missiles, oil, shields, shockwaves, turbos, jumps, repairs, refuels and fresh tyres.' }[q.mode]}</div>`;
+      opts += step('Laps', 'laps', q.laps);
       opts += step(kind === 'split' ? 'AI rivals' : 'Rivals', 'bots', clamp(q.bots, kind === 'split' ? 0 : 1, MAX_BOTS));
       opts += `<h2 style="margin-top:12px">DIFFICULTY</h2>${seg('diff', DIFFICULTY.map((d, i) => [i, d.n.toUpperCase()]), q.diff)}`;
-      if (q.mode !== 'elim') opts += `<div class="row"><span>Fuel & tyres</span><button class="toggle ${q.wear ? 'on' : ''}" data-act="toggle:wear"></button><small>Wear + pit stops</small></div>`;
+      opts += `<div class="row"><span>Fuel & tyres</span><button class="toggle ${q.wear ? 'on' : ''}" data-act="toggle:wear"></button><small>Wear + pit stops</small></div>`;
     } else if (kind === 'drift') {
       opts += `<div class="desc">Hold DRIFT through corners. Longer, faster, more sideways = more points. Chain drifts within 2.5s to grow the multiplier. Hitting a wall loses the current drift. Your best single-lap score goes on the world leaderboard.</div>${step('Laps', 'laps', q.laps)}${this.leaderboard('drift', tr.id)}`;
     } else {
       opts += `<div class="desc">Unlimited laps on an empty track. Your hull is repaired every lap (nitro is not refilled). Your best lap is saved as a ghost car. Best laps from every mode go on the world leaderboard.</div>${this.leaderboard('laps', tr.id)}`;
     }
     const space = THEMES[tr.theme].space;
+    if (tr.gp) opts += `<div class="row"><span>XL size</span><button class="toggle ${xl ? 'on' : ''}" data-act="toggle:xl"></button><small>${xl ? 'x2.5 · ' + (trackStats(this.trackFor(q.track)).km * XL_SCALE).toFixed(0) + ' km laps' : 'Grand Prix circuits only · 2.5x longer'}</small></div>`;
     opts += `<h2 style="margin-top:12px">WEATHER</h2><div class="wx">${WEATHERS.map(([v, n, d, bg]) => {
       const off = space && (v === 'rain' || v === 'snow');
       return `<button class="wxc ${q.weather === v ? 'on' : ''} ${off ? 'off' : ''}" style="--wbg:${bg}" data-act="${off ? 'deny' : 'set:weather:' + v}" title="${off ? 'No weather in space' : d}"><span class="wi">${WX_ICON[v]}</span><b>${n}</b><small>${off ? 'No air up here' : d}</small></button>`;
@@ -314,7 +371,7 @@ export class Menu {
       const big = this.ui.querySelector('.tp-map'); if (big) this.drawTrack(big, q.track, 'big');
       if (this._shownTrack !== q.track) { this.revealTrack(this._shownTrack != null); this._shownTrack = q.track; }
     };
-    const Tk = this.trackFor(q.track), st = trackStats(Tk), open = trackOpen(tr);
+    const Tk = this.trackFor(q.track, xl), st = trackStats(Tk), open = trackOpen(tr);
     const stat = (v, l) => `<div><b>${v}</b><small>${l}</small></div>`;
     const preview = `<div class="tp ${open ? '' : 'locked'}"><div class="tp-mapbox"><canvas class="tp-map" width="720" height="400"></canvas>
         <div class="tp-badges">${kind === 'drift' ? bestDrift ? `<span>BEST LAP <b>${fmtNum(bestDrift)}</b></span>` : '' : best ? `<span>RECORD <b>${fmtTime(best)}</b></span>` : ''}${open ? '' : `<span class="lk">🔒 Top 3 in the ${CUPS.find(c => c.id === tr.lock).n}</span>`}</div></div>
@@ -386,7 +443,7 @@ export class Menu {
     return `<div class="row ${cls}"><span>Your name</span><input id="onick" class="oinput" maxlength="10" spellcheck="false" autocomplete="off" value="${this.nick()}"></div>
       <div class="nicknote">${badgesHtml(b)}<small>${note} · <a href="#" data-act="badges">${b.length ? 'change badges' : 'wear your badges'}</a></small></div>`;
   }
-  netInfo() { const c = this.playerCfg(1); return { name: this.nick(), b: myBadges(), car: { carId: c.carId, color: c.color, stripe: c.stripe, upgrades: c.upgrades } }; }
+  netInfo() { const c = this.playerCfg(1); return { name: this.nick(), b: myBadges(), car: { carId: c.carId, color: c.color, stripe: c.stripe, skin: c.skin, upgrades: c.upgrades } }; }
   nickChanged() {
     const i = this.ui.querySelector('#onick'); if (!i) return;
     const v = i.value.replace(/\s+/g, ' ').trim();
@@ -408,7 +465,7 @@ export class Menu {
     this.nickChanged();
     // every track can be raced online, locked or not
     const q = this.P.quick, track = TRACKS[q.track] ? q.track : 0;
-    net.open(newCode(), true, this.netInfo(), { track, laps: clamp(q.laps, 1, 10), bots: 0, diff: q.diff ?? 1, weather: 'auto', wear: false, mode: 'race' });
+    net.open(newCode(), true, this.netInfo(), { track, laps: clamp(q.laps, 1, 10), bots: 0, diff: q.diff ?? 1, weather: 'auto', wear: false, mode: 'race', xl: false, skill: { ...SKILL_DEFAULT } });
     this.show('online');
   }
   joinLobby() {
@@ -422,7 +479,36 @@ export class Menu {
   netTrack(d) {
     const n = (((net.settings.track | 0) + d) % TRACKS.length + TRACKS.length) % TRACKS.length;
     const sp = THEMES[TRACKS[n].theme].space, wx = net.settings.weather;
-    net.setSettings({ track: n, weather: sp && (wx === 'rain' || wx === 'snow') ? 'auto' : wx });
+    this.lobbyChange({ track: n, weather: sp && (wx === 'rain' || wx === 'snow') ? 'auto' : wx });
+  }
+  // lobby settings: the host applies a change; anyone else sends it to the host as a suggestion
+  lobbyChange(patch) {
+    if (net.isHost) {
+      const o = { ...patch };
+      if (o.skill) o.skill = { ...SKILL_DEFAULT, ...(net.settings.skill || {}), ...o.skill };
+      net.setSettings(o); return;
+    }
+    const now = Date.now(); if (now - (this._sugT || 0) < 500) return; this._sugT = now;
+    if (net.suggest(patch)) this.app.globalToast('💡', 'SUGGESTION SENT', this.patchText(patch)); else sfx.deny();
+  }
+  patchText(p) {
+    const out = [], W = Object.fromEntries(WEATHERS.map(w => [w[0], w[1]]));
+    if ('mode' in p) out.push('mode ' + ({ race: 'Race', f1: 'F1', items: 'Power-ups', skill: 'Skill' }[p.mode] || p.mode));
+    if ('track' in p) out.push('track ' + (TRACKS[p.track] ? TRACKS[p.track].n : p.track));
+    if ('laps' in p) out.push('laps ' + p.laps);
+    if ('bots' in p) out.push(p.bots + ' AI rivals');
+    if ('diff' in p) out.push('difficulty ' + (DIFFICULTY[p.diff] ? DIFFICULTY[p.diff].n : p.diff));
+    if ('weather' in p) out.push('weather ' + (W[p.weather] || p.weather));
+    if ('wear' in p) out.push('fuel & tyres ' + (p.wear ? 'on' : 'off'));
+    if ('xl' in p) out.push('XL size ' + (p.xl ? 'on' : 'off'));
+    if (p.skill) for (const [k, n] of SKILL_KEYS) if (k in p.skill) out.push(n.toLowerCase() + ' ' + p.skill[k] + '%');
+    return out.join(', ');
+  }
+  skillPanel(S, host) {
+    const sk = { ...SKILL_DEFAULT, ...(S.skill || {}) };
+    return `<div class="desc">Everyone drives the same car, whatever they picked: only its look is yours. ${host ? 'You set the six attributes.' : 'Move a slider to suggest it to the host.'} Records here stay off the global leaderboard.</div>
+      ${SKILL_KEYS.map(([k, n]) => `<label class="row"><span>${n}</span><input type="range" min="50" max="100" step="5" value="${sk[k]}" data-sk="${k}"><b class="skv" style="width:44px;text-align:right">${sk[k]}%</b></label>`).join('')}
+      ${host ? '<div class="startbar" style="justify-content:flex-end"><button class="btn ghost sm" data-act="oskrand">🎲 RANDOM</button></div>' : ''}`;
   }
   copyText(t, msg) {
     const ok = () => this.app.globalToast('📋', msg.toUpperCase(), t);
@@ -438,9 +524,8 @@ export class Menu {
     const pool = CARS.filter(c => !humans.some(h => h.carId === c.id)).sort(() => rnd() - .5);
     const lvl = Math.min(3, S.diff);
     const bots = Array.from({ length: clamp(S.bots | 0, 0, Math.min(MAX_BOTS, 12 - humans.length)) }, (_, k) => ({ id: 'bot' + k, bot: true, name: botName(k), carId: (pool[k % pool.length] || CARS[k % CARS.length]).id, color: BOT_COLORS[k % BOT_COLORS.length], stripe: ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][k % 4], upgrades: { engine: lvl, tires: lvl, nitro: lvl, armor: lvl, aero: lvl } }));
-    const raceId = newCode(), mode = ['race', 'f1', 'items', 'elim'].includes(S.mode) ? S.mode : 'race';
-    if (mode === 'elim' && humans.length + bots.length < 2) { sfx.deny(); this.app.globalToast('🌐', 'ELIMINATION', 'Needs at least 2 cars — add AI rivals or wait for a friend'); return; }
-    net.startRace({ online: true, raceId, mode, track: S.track, laps: S.laps, bots: bots.length, diff: S.diff, weather: S.weather, wear: !!S.wear && mode !== 'elim', netCars: [...humans, ...bots], goAt: Date.now() + 9000 });
+    const raceId = newCode(), mode = ['race', 'f1', 'items', 'skill'].includes(S.mode) ? S.mode : 'race';
+    net.startRace({ online: true, raceId, mode, xl: !!(S.xl && TRACKS[S.track].gp), skill: mode === 'skill' ? { ...SKILL_DEFAULT, ...(S.skill || {}) } : null, track: S.track, laps: S.laps, bots: bots.length, diff: S.diff, weather: S.weather, wear: !!S.wear, netCars: [...humans, ...bots], goAt: Date.now() + 9000 });
   }
   onNet(kind, d) {
     if (kind === 'start') {
@@ -451,6 +536,7 @@ export class Menu {
       this.app.startRace(cfg);
       return;
     }
+    if (kind === 'suggest') { sfx.overtake(); this.app.globalToast('💡', d.name.toUpperCase() + ' SUGGESTS', this.patchText(d.patch)); }
     if (kind === 'joined') { sfx.overtake(); if (this.app.state !== 'race') this.app.globalToast('🌐', 'PLAYER JOINED', d.name); }
     if (kind === 'left') { if (this.app.state !== 'race') this.app.globalToast('🌐', d.kicked ? 'PLAYER REMOVED' : 'PLAYER LEFT', d.name); }
     if (kind === 'kicked') {
@@ -511,8 +597,8 @@ export class Menu {
       const kick = host && pl.id !== net.selfId ? `<button class="okick" data-act="okick:${esc(pl.id)}" title="Remove ${esc(pl.name)} from the lobby">✕</button>` : '';
       return `<div class="${pl.id === net.selfId ? 'me' : ''}"><u style="background:${pl.car?.color || '#888'}"></u><span>${esc(pl.name)} <i class="bdgs">${badgesHtml(pl.b)}</i>${tags}</span><small>${d.n}</small>${kick}</div>`;
     }).join('') + Array.from({ length: MAX_PLAYERS - net.players.length }, () => `<div class="empty"><u></u><span>Open slot</span><small></small></div>`).join('');
-    const seg = (key, opts, cur) => `<div class="seg">${opts.map(([v, n]) => `<button class="${cur === v ? 'on' : ''}" ${host ? `data-act="oset:${key}:${v}"` : 'disabled'}>${n}</button>`).join('')}</div>`;
-    const step = (label, key, v) => `<div class="row"><span>${label}</span>${host ? `<button class="stp" data-act="ostep:${key}:-1">−</button>` : ''}<b class="v">${v}</b>${host ? `<button class="stp" data-act="ostep:${key}:1">+</button>` : ''}</div>`;
+    const seg = (key, opts, cur) => `<div class="seg">${opts.map(([v, n]) => `<button class="${cur === v ? 'on' : ''}" data-act="oset:${key}:${v}">${n}</button>`).join('')}</div>`;
+    const step = (label, key, v) => `<div class="row"><span>${label}</span><button class="stp" data-act="ostep:${key}:-1">−</button><b class="v">${v}</b><button class="stp" data-act="ostep:${key}:1">+</button></div>`;
     const space = THEMES[tr.theme].space;
     const wx = WEATHERS.filter(([v]) => !(space && (v === 'rain' || v === 'snow'))).map(([v, n]) => [v, n.toUpperCase()]);
     this.after = () => { const big = this.ui.querySelector('.tp-map'); if (big) this.drawTrack(big, S.track, 'big'); };
@@ -523,18 +609,21 @@ export class Menu {
       <div class="cols">
         <div class="panel glass trackpanel"><h2>TRACK</h2>
           <div class="tp"><div class="tp-mapbox"><canvas class="tp-map" width="720" height="400"></canvas></div>
-            <div class="tp-info"><div class="tp-name"><small>${space ? 'SPACE' : tr.theme.toUpperCase()}</small><b>${tr.n}</b></div><div class="tp-desc">${tr.d}</div>${legendHtml(this.trackFor(S.track))}</div></div>
-          ${host ? `<div class="startbar" style="justify-content:space-between"><button class="btn ghost" data-act="otrack:-1">‹ PREV TRACK</button><button class="btn ghost" data-act="otrack:1">NEXT TRACK ›</button></div>` : ''}
-          <h2 style="margin-top:10px">MODE</h2>${seg('mode', [['race', 'RACE'], ['f1', 'F1'], ['items', 'POWER-UPS'], ['elim', 'ELIMINATION']], S.mode || 'race')}
-          ${S.mode === 'elim' ? '' : step('Laps', 'laps', S.laps)}${step('AI rivals', 'bots', clamp(S.bots | 0, 0, MAX_BOTS))}
+            <div class="tp-info"><div class="tp-name"><small>${tr.gp ? '★ GRAND PRIX CIRCUIT' : space ? 'SPACE' : tr.theme.toUpperCase()}</small><b>${tr.n}</b></div><div class="tp-desc">${tr.d}</div>${legendHtml(this.trackFor(S.track, S.xl))}</div></div>
+          <div class="startbar" style="justify-content:space-between"><button class="btn ghost" data-act="otrack:-1">‹ ${host ? '' : 'SUGGEST '}PREV TRACK</button><button class="btn ghost" data-act="otrack:1">${host ? '' : 'SUGGEST '}NEXT TRACK ›</button></div>
+          ${tr.gp ? `<div class="row"><span>XL size</span><button class="toggle ${S.xl ? 'on' : ''}" data-act="otog:xl"></button><small>x2.5 · about ${(trackStats(this.trackFor(S.track)).km * XL_SCALE).toFixed(0)} km laps</small></div>` : ''}
+          <h2 style="margin-top:10px">MODE</h2>${seg('mode', [['race', 'RACE'], ['f1', 'F1'], ['items', 'POWER-UPS'], ['skill', 'SKILL']], S.mode || 'race')}
+          ${S.mode === 'skill' ? this.skillPanel(S, host) : ''}
+          ${step('Laps', 'laps', S.laps)}${step('AI rivals', 'bots', clamp(S.bots | 0, 0, MAX_BOTS))}
           <h2 style="margin-top:10px">AI DIFFICULTY</h2>${seg('diff', DIFFICULTY.map((d, i) => [i, d.n.toUpperCase()]), S.diff)}
           <h2 style="margin-top:10px">WEATHER</h2>${seg('weather', wx, S.weather)}
-          ${S.mode === 'elim' ? '' : `<div class="row"><span>Fuel & tyres</span><button class="toggle ${S.wear ? 'on' : ''}" ${host ? 'data-act="otog:wear"' : 'disabled'}></button><small>Wear + pit stops</small></div>`}
-          ${host ? '' : '<div class="desc">Only the host can change the race settings.</div>'}
+          <div class="row"><span>Fuel & tyres</span><button class="toggle ${S.wear ? 'on' : ''}" data-act="otog:wear"></button><small>Wear + pit stops</small></div>
+          ${host ? '' : '<div class="desc">Tap any setting to suggest it to the host. They decide whether to apply it.</div>'}
         </div>
         <div class="panel glass"><h2>LOBBY CODE</h2>
           <div class="ocodebig">${net.code.split('').map(ch => `<i>${ch}</i>`).join('')}</div>
           <div class="startbar" style="justify-content:center;margin-top:6px"><button class="btn ghost sm" data-act="ocopy">COPY CODE</button><button class="btn ghost sm" data-act="olink">COPY INVITE LINK</button></div>
+          ${host && net.suggestions.length ? `<h2 style="margin-top:12px">SUGGESTIONS</h2><div class="osug">${net.suggestions.map((sg, i) => `<div><span><b>${esc(sg.name)}</b> suggests ${esc(this.patchText(sg.patch))}</span><button class="btn sm" data-act="osacc:${i}">APPLY</button><button class="btn ghost sm" data-act="osdis:${i}" aria-label="Dismiss">✕</button></div>`).join('')}</div>` : ''}
           <h2 style="margin-top:12px">PLAYERS ${net.players.length} / ${MAX_PLAYERS}</h2><div class="oplayers">${players}</div>
           ${nickRow}${myCar}
           <div class="startbar"><button class="btn ghost" data-act="oleave">LEAVE</button>${start}</div>
@@ -673,7 +762,7 @@ export class Menu {
     const players = [this.playerCfg(1)];
     if (kind === 'split') players.push(this.playerCfg(2));
     if (kind === 'split' && players[1].carId === players[0].carId && players[1].color === players[0].color) { players[1].color = '#2fa8ff'; }
-    const cfg = { mode, track: q.track, laps: mode === 'elim' ? Infinity : q.laps, bots: clamp(q.bots, kind === 'split' ? 0 : 1, MAX_BOTS), diff: q.diff, weather: q.weather, wear: q.wear && (mode === 'race' || mode === 'items' || mode === 'f1'), players };
+    const cfg = { mode, track: q.track, xl: !!(q.xl && TRACKS[q.track].gp), laps: q.laps, bots: clamp(q.bots, kind === 'split' ? 0 : 1, MAX_BOTS), diff: q.diff, weather: q.weather, wear: q.wear && (mode === 'race' || mode === 'items' || mode === 'f1'), players };
     save(); this.app.startRace(cfg);
   }
 
@@ -711,7 +800,7 @@ export class Menu {
       <div class="cols"><div class="panel glass"><h2>RACES</h2><div class="racelist">${races}</div>
         <div class="desc">${DIFFICULTY[cup.diff].n} AI · ${cup.laps} laps per race${cup.laps >= 4 ? ' · fuel & tyre wear on' : ''}. Prize ₵${fmtNum(cup.prize)} for the cup winner (½ for 2nd, ¼ for 3rd).</div>${table}</div>
       <div class="panel glass"><h2>${C ? 'NEXT' : 'FIRST'} TRACK · ${TRACKS[nextI].n.toUpperCase()}</h2><div class="tp"><div class="tp-mapbox"><canvas class="tp-map" width="720" height="400"></canvas></div><div class="tp-info">${legendHtml(this.trackFor(nextI))}</div></div>
-        <h2 style="margin-top:12px">TEAM CAR</h2>${(() => { const d = CARS.find(c => c.id === cup.car); return `<div class="carcard"><img src="${this.thumb(d.id, d.c, d.s)}"><div style="flex:1"><b>${d.n}</b><small>${d.d}</small><small style="color:var(--acc)">Fixed for the ${cup.n}: stock settings, no upgrades or paint.</small></div></div>`; })()}
+        <h2 style="margin-top:12px">TEAM CAR</h2>${(() => { const d = CARS.find(c => c.id === cup.car); return `<div class="carcard"><img src="${this.thumb(d.id, d.c, d.s, '')}"><div style="flex:1"><b>${d.n}</b><small>${d.d}</small><small style="color:var(--acc)">Fixed for the ${cup.n}: stock settings, no upgrades or paint.</small></div></div>`; })()}
         <div class="startbar">${C ? `<button class="btn ghost" data-act="abandon:${cup.id}">ABANDON</button>` : ''}<button class="btn big" data-act="cuprace:${cup.id}" data-primary>${C ? 'START RACE ' + (C.idx + 1) : 'START CUP'}</button></div></div></div></div>`;
   }
   startCupRace(id) {
@@ -751,6 +840,10 @@ export class Menu {
     const paint = owned ? `<div class="seg" style="margin-bottom:8px"><button class="${ed === 'c' ? 'on' : ''}" data-act="ped:c">BODY</button><button class="${ed === 's' ? 'on' : ''}" data-act="ped:s">STRIPE</button></div>
       <div class="sw">${PAL.map(c => `<button style="background:${c}" class="${pt[ed].toLowerCase() === c ? 'on' : ''}" data-act="paint:${view}:${c}"></button>`).join('')}</div>
       ${isFull() || level() >= PAINT_LVL ? this.picker(view, pt[ed]) : `<div class="desc">🔒 The custom colour mixer unlocks at level ${PAINT_LVL}. <button class="btn ghost sm" data-act="levels">LEVELS</button></div>`}` : '';
+    const worn = skinOf(view), tierN = ['', 'LIVERY', 'PRO KIT', 'ELITE'];
+    const skinPanel = owned ? `<div class="panel glass"><h2>SKINS</h2><small class="desc" style="display:block;margin-bottom:6px">Cosmetic only. Skins follow your body and stripe colours.</small>
+      <div class="skin ${worn ? '' : 'on'}"><div><b>Factory</b><small>The stock design.</small></div><button class="btn sm ${worn ? '' : 'ghost'}" data-act="skinsel:${view}:none">${worn ? 'WEAR' : '✔ WORN'}</button></div>
+      ${skinsOf(view).map(k => { const has = ownsSkin(k.id); return `<div class="skin t${k.tier} ${worn === k.id ? 'on' : ''}"><div><b>${k.n}</b> <em>${tierN[k.tier]}</em><small>${k.d}</small></div>${has ? `<button class="btn sm ${worn === k.id ? 'ghost' : ''}" data-act="skinsel:${view}:${k.id}">${worn === k.id ? '✔ WORN' : 'WEAR'}</button>` : `<button class="btn sm" data-act="skinbuy:${view}:${k.id}" ${P.credits < k.price ? 'disabled' : ''}>₵${fmtNum(k.price)}</button>`}</div>`; }).join('')}</div>` : '';
     let action;
     if (!owned && !carLevelOk(d)) action = `<button class="btn big ghost" data-act="levels">🔒 REACH LEVEL ${d.lvl}</button>`;
     else if (!owned) action = `<button class="btn big" data-act="buy:${view}" data-primary ${P.credits < d.price ? 'disabled' : ''}>BUY ₵${fmtNum(d.price)}</button>`;
@@ -760,7 +853,7 @@ export class Menu {
       <div class="g-cols"><div class="g-list">${list}</div>
         <div class="g-center"><div class="nm">${d.n}</div><div class="ds">${d.d}</div><div class="act">${action}</div><small style="margin-top:8px">Drag to rotate</small></div>
         <div class="g-side"><div class="panel glass"><h2>PERFORMANCE</h2>${stats}</div>
-          <div class="panel glass"><h2>UPGRADES</h2>${upg}</div>${owned ? `<div class="panel glass"><h2>PAINT</h2>${paint}</div>` : ''}</div></div></div>`;
+          <div class="panel glass"><h2>UPGRADES</h2>${upg}</div>${skinPanel}${owned ? `<div class="panel glass"><h2>PAINT</h2>${paint}</div>` : ''}</div></div></div>`;
   }
 
   // custom colour: saturation/brightness field + hue strip + hex entry
@@ -874,7 +967,7 @@ export class Menu {
       ? `<button class="btn" data-act="resume" data-back>RESUME</button><button class="btn ghost" data-act="psettings">SETTINGS</button><button class="btn ghost" data-act="oquit">LEAVE RACE</button>`
       : `<button class="btn" data-act="resume" data-back>RESUME</button><button class="btn ghost" data-act="restart">RESTART</button><button class="btn ghost" data-act="psettings">SETTINGS</button>${extra}<button class="btn ghost" data-act="quit">QUIT</button>`;
     this.overlayHtml(`<div class="modal glass">${settings ? `<h1>SETTINGS</h1>${this.settingsBody()}<div class="btns"><button class="btn" data-act="pausemenu" data-back>BACK</button></div>` :
-      `<h1>${r.online ? 'MENU' : 'PAUSED'}</h1><div>${t.n} · ${r.online ? 'Online race · the race keeps running' : { race: 'Race', f1: 'F1', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[r.mode]}</div>
+      `<h1>${r.online ? 'MENU' : 'PAUSED'}</h1><div>${t.n} · ${r.online ? 'Online race · the race keeps running' : { race: 'Race', f1: 'F1', skill: 'Skill', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[r.mode]}</div>
       <div class="btns">${btns}</div>
       <div class="keys">${r.split ? KEY_HELP.p1 + '<br>' + KEY_HELP.p2 : KEY_HELP.solo}<br>${KEY_HELP.pad}</div>`}</div>`);
   }
@@ -888,7 +981,7 @@ export class Menu {
     else if (res.mode === 'drift') title = fmtNum(res.drift[0] || 0) + ' PTS';
     else if (res.split) { const w = res.rows.find(r => r.player >= 0); title = (w.player === 0 ? 'PLAYER 1' : 'PLAYER 2') + ' WINS'; }
     else if (me) title = me.pos === 1 ? '🏆 VICTORY!' : ordinal(me.pos) + ' PLACE';
-    const sub = `${TRACKS[res.track].n} · ${res.online ? 'Online · ' : ''}${{ race: 'Race', f1: 'F1', elim: 'Elimination', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[res.mode]}${res.newRecord ? ' · <b style="color:var(--y)">NEW RECORD</b>' : ''}`;
+    const sub = `${TRACKS[res.track].n} · ${res.online ? 'Online · ' : ''}${{ race: 'Race', f1: 'F1', skill: 'Skill', items: 'Power-ups', trial: 'Time Trial', drift: 'Drift Attack', tutorial: 'Tutorial' }[res.mode]}${res.newRecord ? ' · <b style="color:var(--y)">NEW RECORD</b>' : ''}`;
     const rows = res.mode === 'trial' || res.mode === 'drift' || res.mode === 'tutorial' ? '' : `<div class="rtab"><div class="hd"><b>POS</b><u style="border:0"></u><span>DRIVER</span><span>TIME</span><span>BEST LAP</span></div>${res.rows.map(r => `<div class="${r.player >= 0 ? 'me' : ''}"><b>${r.pos}</b><u style="background:${r.color}"></u><span>${r.name} <small>${CARS.find(c => c.id === r.car).n}</small></span><span>${r.eliminated ? 'OUT' : r.time == null ? '—' : r.pos === 1 ? fmtTime(r.time) : '+' + (r.gap ?? 0).toFixed(2) + 's'}</span><span>${fmtTime(r.best)}</span></div>`).join('')}</div>`;
     // records: lap time (any mode) or best drift lap, with the world rank once posted
     const tk = res.trackKey, isDrift = res.mode === 'drift', lbKind = isDrift ? 'drift' : 'laps';
@@ -911,8 +1004,10 @@ export class Menu {
         : `<div class="desc" style="width:100%;text-align:center">Stay here: when the host presses PLAY AGAIN you join the next race automatically.</div><button class="btn big" data-act="olobby" data-primary>BACK TO LOBBY</button><button class="btn ghost" data-act="oleave">LEAVE LOBBY</button>`) : `<div class="desc">${net.error || 'The lobby has closed.'}</div><button class="btn" data-act="quitmain" data-primary>MAIN MENU</button>`)
       : res.mode === 'tutorial' ? `<button class="btn ghost" data-act="again">REPLAY TUTORIAL</button><button class="btn" data-act="go:quick:quick" data-primary>FIRST RACE →</button><button class="btn ghost" data-act="quitmain">MAIN MENU</button>` : cfg.cup
       ? `<button class="btn big" data-act="${out.cupDone ? 'go:career' : 'cupnext:' + cfg.cup}" data-primary>CONTINUE</button>`
+      : cfg.event ? `<button class="btn" data-act="again" data-primary>${out.event && out.event.ok ? 'RACE AGAIN' : 'TRY AGAIN'}</button><button class="btn ghost" data-act="go:events">EVENTS</button><button class="btn ghost" data-act="quitmain">MAIN MENU</button>`
       : `<button class="btn" data-act="again" data-primary>PLAY AGAIN</button><button class="btn ghost" data-act="go:quick:${res.split ? 'split' : res.mode === 'trial' ? 'trial' : res.mode === 'drift' ? 'drift' : 'quick'}">CHANGE SETUP</button><button class="btn ghost" data-act="quitmain">MAIN MENU</button>`;
-    this.overlayHtml(`<div class="modal glass res"><h1>${title}</h1><div class="sub">${sub}</div>${trial}${rows}${rew}${cup}<div class="btns">${btns}</div></div>`);
+    const evb = out.event ? `<div class="evres ${out.event.ok ? 'ok' : ''}"><small>DAILY EVENT · ${out.event.ev.n.toUpperCase()}</small><b>${out.event.ok ? '✔ GOAL REACHED' : '✖ GOAL NOT REACHED'}</b><span>${out.event.ok ? out.event.lines.join(' · ') : goalText(out.event.ev.goal) + '. You can try again today.'}</span></div>` : '';
+    this.overlayHtml(`<div class="modal glass res"><h1>${title}</h1><div class="sub">${sub}</div>${evb}${trial}${rows}${rew}${cup}<div class="btns">${btns}</div></div>`);
   }
 
   // ── events ──
@@ -922,6 +1017,7 @@ export class Menu {
       P.settings[t.dataset.set] = +t.value; const lab = t.parentElement.querySelector('b'); if (lab) lab.textContent = Math.round(t.value * 100) + '%';
       this.app.applySettings();
     }
+    if (t.dataset.sk) { const lab = t.parentElement.querySelector('.skv'); if (lab) lab.textContent = t.value + '%'; }
     if (t.classList.contains('cp-hex')) {
       let v = t.value.trim(); if (v[0] !== '#') v = '#' + v;
       if (/^#[0-9a-f]{6}$/i.test(v)) { Object.assign(this.cp, hex2hsv(v)); this.pickerApply(false); }
@@ -944,6 +1040,7 @@ export class Menu {
       case 'deny': sfx.deny(); break;
       case 'track': q.track = +b; if (q.weather !== 'auto' && THEMES[TRACKS[+b].theme].space && (q.weather === 'rain' || q.weather === 'snow')) q.weather = 'auto'; save(); re(); break;
       case 'tutorial': this.startTutorial(); break;
+      case 'evstart': this.startEvent(); break;
       case 'tscroll': { const st = this.ui.querySelector('.tracks'); if (st) st.scrollBy({ left: +b * st.clientWidth * .85, behavior: 'smooth' }); break; }
       case 'levels': if (app.state === 'race' || this.screen === 'levels') break; this.closeOverlay(); this.show('levels', { ret: this.screen || 'main', retParams: this.params }); break;
       case 'code': this.codeModal(); break;
@@ -951,14 +1048,14 @@ export class Menu {
       case 'vgo': this.codeSubmit(); break;
       case 'vclose': this.coding = false; this.closeOverlay(); break;
       case 'omode': if (setMode(b)) { this.thumbCache = {}; app.globalToast(b === 'owner' ? '👑' : '🙂', b === 'owner' ? 'OWNER MODE' : 'NORMAL PLAYER', b === 'owner' ? 'Owner progress loaded' : 'Playing with normal progress · same account and name'); } re(); break;
-      case 'set': q[b] = b === 'diff' ? +c : c; if (b === 'mode' && c === 'elim') q.bots = Math.max(q.bots, 5); save(); re(); break;
+      case 'set': q[b] = b === 'diff' ? +c : c; save(); re(); break;
       case 'step': {
         const kind = this.params.kind;
         if (b === 'laps') q.laps = clamp(q.laps + +c, 1, 20);
         if (b === 'bots') q.bots = clamp(clamp(q.bots, 0, MAX_BOTS) + +c, kind === 'split' ? 0 : 1, MAX_BOTS);
         save(); re(); break;
       }
-      case 'toggle': q[b] = !q[b]; save(); re(); break;
+      case 'toggle': q[b] = !q[b]; if (b === 'xl' && q.xl) q.laps = Math.min(q.laps, 2); save(); re(); break;
       case 'start': this.startQuick(b); break;
       case 'garage': this.show('garage', { slot: +b, ret: this.screen, retParams: this.params }); break;
       case 'gview': this.params.view = b; re(); break;
@@ -967,6 +1064,8 @@ export class Menu {
         if (P.credits >= d.price && !owns(b) && carLevelOk(d)) { P.credits -= d.price; P.owned.push(b); sfx.buy(); if (P.owned.length === CARS.length) app.achieve('collector'); saveNow(); re(); } else sfx.deny();
         break;
       }
+      case 'skinbuy': { const k = skinById(c); if (k && k.car === b && owns(b) && !ownsSkin(k.id) && P.credits >= k.price) { P.credits -= k.price; grantSkin(k.id); P.skinSel[b] = k.id; sfx.buy(); this.thumbCache = {}; saveNow(); this.carKey = null; re(); } else sfx.deny(); break; }
+      case 'skinsel': { if (c === 'none') delete P.skinSel[b]; else { const k = skinById(c); if (!k || k.car !== b || !ownsSkin(k.id)) { sfx.deny(); break; } P.skinSel[b] = k.id; } this.thumbCache = {}; save(); this.carKey = null; if (net.status === 'lobby') net.setInfo(this.netInfo()); re(); break; }
       case 'pick': if (+c === 2) P.car2 = b; else P.car = b; save(); this.params.view = null; this.show(this.params.ret || 'main', this.params.retParams || {}); break;
       case 'upg': {
         const up = upgradesOf(b), u = UPGRADES.find(x => x.id === c), cost = u.cost[up[c]];
@@ -1004,10 +1103,13 @@ export class Menu {
       case 'ocopy': this.copyText(net.code, 'Code copied'); break;
       case 'olink': this.copyText(location.origin + location.pathname + '?join=' + net.code, 'Invite link copied'); break;
       case 'otrack': this.netTrack(+b); break;
-      case 'oset': net.setSettings({ [b]: b === 'diff' ? +c : c }); break;
-      case 'ostep': { const S = net.settings; if (b === 'laps') net.setSettings({ laps: clamp(S.laps + +c, 1, 10) }); if (b === 'bots') net.setSettings({ bots: clamp(clamp(S.bots | 0, 0, MAX_BOTS) + +c, 0, Math.min(MAX_BOTS, 12 - net.players.length)) }); break; }
+      case 'oset': this.lobbyChange({ [b]: b === 'diff' ? +c : c }); break;
+      case 'ostep': { const S = net.settings; if (b === 'laps') this.lobbyChange({ laps: clamp(S.laps + +c, 1, 10) }); if (b === 'bots') this.lobbyChange({ bots: clamp(clamp(S.bots | 0, 0, MAX_BOTS) + +c, 0, Math.min(MAX_BOTS, 12 - net.players.length)) }); break; }
       case 'okick': { const pl = net.players.find(x => x.id === b); if (pl && confirm(`Remove ${pl.name} from the lobby?`)) net.kick(b); break; }
-      case 'otog': net.setSettings({ [b]: !net.settings[b] }); break;
+      case 'otog': this.lobbyChange({ [b]: !net.settings[b] }); break;
+      case 'osacc': { const sg = net.suggestions[+b]; if (sg) { this.lobbyChange(sg.patch); net.dropSuggestion(sg); } break; }
+      case 'osdis': { const sg = net.suggestions[+b]; if (sg) net.dropSuggestion(sg); break; }
+      case 'oskrand': if (net.isHost) net.setSettings({ skill: Object.fromEntries(SKILL_KEYS.map(([k]) => [k, 50 + 5 * Math.floor(rnd() * 11)])) }); break;
       case 'olobby': this.closeOverlay(); app.quitRace(null); this.show('online'); break;
       case 'oagain': { // host: rematch with the same lobby and settings once everyone has finished
         const busy = net.players.filter(p => p.status === 'race' && p.id !== net.selfId);

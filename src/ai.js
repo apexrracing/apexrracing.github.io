@@ -19,6 +19,13 @@ export class AIDriver {
     this.profile = this.profiles ? this.profiles[1] : speedProfile(T, c.grip * .97, c.ds, c.vmax * 1.02);
   }
 
+  // the tyre a driver picks for the distance still to run (km): soft if it will last, hard for the long haul, with some variety
+  static compoundFor(km) {
+    const r = rnd();
+    if (km * 4.4 < 80) return r < .6 ? 'S' : 'M';
+    if (km * 3 < 80) return r < .7 ? 'M' : r < .85 ? 'S' : 'H';
+    return r < .65 ? 'H' : 'M';
+  }
   update(dt, race) {
     const c = this.car, T = this.T, N = T.N, ctl = c.ctl;
     if (c.dead > 0) return;
@@ -29,9 +36,10 @@ export class AIDriver {
       const lapFuel = T.L * 100 / race.env.fuelRange, atLine = c.fuel - (1 - c.li / N) * lapFuel;
       const toFinish = (race.laps - c.lap - 1) * lapFuel * 1.06 + 4;
       if ((atLine < lapFuel * 1.1 + 6 && atLine < toFinish) || c.tire < PHYS.TYRE_GRIP_BELOW + 2 || c.hp < 38) this.wantPit = true;
+      if (this.wantPit) c.nextCompound = AIDriver.compoundFor((race.laps - c.lap) * T.L / 1000);
     }
     // done once fuel and hull are topped up and the tyres are either new or were good enough to keep
-    if (this.wantPit && c.inPit && c.fuel > 97 && (c.tire > 97 || c.tire >= PHYS.TYRE_PIT_BELOW) && c.hp > 95 && !(c.pitGoal && !c.pitGoal.done)) this.wantPit = false;
+    if (this.wantPit && c.inPit && c.fuel > 97 && (c.tire > 97 || (c.tire >= PHYS.TYRE_PIT_BELOW && c.compound === c.nextCompound)) && c.hp > 95 && !(c.pitGoal && !c.pitGoal.done)) this.wantPit = false;
     if (this.wantPit && c.li > T.pit.out && c.li < N * .5) this.wantPit = false;
 
     // overtaking / avoidance: look for cars just ahead in our lane

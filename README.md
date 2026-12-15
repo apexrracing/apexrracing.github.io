@@ -1,6 +1,6 @@
 # Apex Racing
 
-An arcade racer for the browser, built with three.js and Vite. It has 18 tracks: thirteen invented ones with bridges, jumps, big elevation changes and route splits, and, at the end of the list in gold, five real Grand Prix circuits (Monza, Spa-Francorchamps, Suzuka, Silverstone, Monaco). You can race solo or two-player split-screen.
+An arcade racer for the browser, built with three.js and Vite. It has 19 tracks: thirteen invented ones with bridges, jumps, big elevation changes and route splits, and, at the end of the list in gold, six Grand Prix circuits (Monza, Spa-Francorchamps, Suzuka, Silverstone, Monaco, Nürburgring). You can race solo or two-player split-screen.
 
 ## Play
 
@@ -34,12 +34,17 @@ The full map never pauses the race: your own car brakes to a stop while it is op
 ## Modes
 
 - **Career**: five cups, from Rookie to Legend.
-- **Quick Race**, **F1**, **Elimination** and **Power-ups**. F1 is the classic mode: only steering, gas and brake. There is no nitro, no drifting, no items and no jump ramps, and the pit rules still apply when wear is on.
+- **Quick Race**, **F1** and **Power-ups**. F1 is the classic mode: only steering, gas and brake. There is no nitro, no drifting, no items and no jump ramps, and the pit rules still apply when wear is on.
 - **Power-ups**: the item boxes hold missiles, shields, oil, turbos, jumps, repairs, and (with wear on) refuels and fresh tyres. What you get depends on what you need.
 - **Time Trial**, against your own ghost.
 - **Drift Attack**.
 - **Split Screen**, for two players.
 - **Career**: five cups. Each cup has its own stock team car (Rookie: Hot Hatch, Pro: GT Silver, Expert: Rally Legend, Elite: Muscle V8, Legend: Formula Z). The Legend Cup is ten races: five invented circuits, then the five Grand Prix circuits. You cannot swap or upgrade it for that cup, and nobody else in the field drives it.
+- **Daily Event**: one challenge per day (track, mode, weather, sometimes a lent car) with a goal. Reaching it pays credits and XP, and The car is fixed (everybody drives the same stock car). A 60-day rota starts on 15 Dec 2026 and then repeats; only the gold days (every fourth day) also give a skin, a car or tracks; finishing on consecutive days builds a streak of up to +50% credits. Events can be raced on tracks you have not unlocked yet (`src/events.js`).
+- **Skins**: three per car (livery, pro kit with side skirts and wheels, elite with metallic flake and underglow), bought with credits in the Garage. They follow your body and stripe colours, other players see them online, and they never change how the car drives.
+- **Tyres and hull**: with wear on you choose soft, medium or hard tyres (keys 1-2-3 or the chips on the HUD); a stop fits your last pick. Tyres wear per kilometre (soft fastest). The hull scales with track length and slowly repairs itself while you drive clean.
+- **Online SKILL mode**: every car gets identical stats chosen by the host with sliders (50-100%: speed, acceleration, grip, aero, drift, toughness). Looks stay your own. Records do not count. Guests can click any lobby setting to send a suggestion to the host. The host can also switch on XL for Grand Prix tracks.
+- **Insane bots** copy the strongest car in the race and then add 4-9%.
 - **Garage**: fourteen cars, five upgrades per car (engine, tyres, nitro, armour, aero kit) and custom paint. The bodies are procedural; the Hot Hatch, Retro Coupe, Bubble Bug, Volt Roadster, Apex One and Dakar Classic are built from smooth lofted cross-sections (`src/carLofts.js`), the rest from extruded silhouettes.
 - **Online**: private lobbies for up to six players plus up to 8 bots, on every track. The host can remove players.
 
@@ -69,7 +74,7 @@ The soundtrack was made by Noah (`public/music/menu.mp3` for the menus, `public/
 
 Every route split is a real choice. One side might have a jump, boost pads, a drift zone or a gravel shortcut, and the other side something different. Both sides take about the same time if you drive them well. Crossing layouts such as Sky Highway, Triple Knot and Suzuka pass over themselves on bridges.
 
-The five **Grand Prix circuits** open when you finish in the top three of the Expert Cup. Their layouts come from OpenStreetMap data (via [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT; © OpenStreetMap contributors, ODbL) and their heights from the Copernicus 90 m terrain model (through open-meteo.com). They are drawn at 2.2 times the size of the other tracks (about 7.5 km a lap, so Grand Prix races in a cup are capped at 3 laps), widened and smoothed for an arcade car by `tools/make-gp-tracks.mjs`, which writes `src/gpTracks.js`. Suzuka keeps its figure-eight crossover.
+The six **Grand Prix circuits** (also in an **XL** version, 2.5 times longer, about 19 km a lap; XL records stay on your device) open when you finish in the top three of the Expert Cup. Their layouts come from OpenStreetMap data (via [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT; © OpenStreetMap contributors, ODbL) and their heights from the Copernicus 90 m terrain model (through open-meteo.com). They are drawn at 2.2 times the size of the other tracks (about 7.5 km a lap, so Grand Prix races in a cup are capped at 3 laps), widened and smoothed for an arcade car by `tools/make-gp-tracks.mjs`, which writes `src/gpTracks.js`. Suzuka keeps its figure-eight crossover.
 
 ## Project layout
 
