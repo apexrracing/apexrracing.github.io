@@ -106,7 +106,8 @@ export class AIDriver {
     let straight = true;
     for (let k = 0; k < 50; k += 5) if (this.profile[(c.li + k) % N] < c.vmax * .92) { straight = false; break; }
     this.nitroPlan -= dt;
-    ctl.nitro = (straight && c.nitro > .25 && this.nitroPlan < 0 && !c.inPit && race.started) ? 1 : 0;
+    const hunt = (c.chase || 1) > 1 + (race.diff.chase || 0) * .35; // chasing a human: use the nitro on every straight
+    ctl.nitro = (straight && c.nitro > .25 && (this.nitroPlan < 0 || hunt) && !c.inPit && race.started) ? 1 : 0;
     if (ctl.nitro && c.nitro < .05) this.nitroPlan = 2 + rnd() * 6;
 
     // stuck / wrong-way recovery

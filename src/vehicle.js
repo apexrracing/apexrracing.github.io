@@ -98,7 +98,8 @@ export class Car {
     const surf = this.rough ? (dirtProof ? 1.02 : .8) : 1;
     const terrainBonus = this.sameCar ? 1 : (this.def.rally && T.grip < 1) ? 1.22 : (this.def.shape === 'monster' && gravel ? 1.12 : 1);
     const tireF = env.wear ? .55 + .45 * Math.pow(tw, .8) : 1;
-    const gripM = this.grip * T.grip * env.gripMul * tireF * (env.wear ? COMPOUNDS[this.compound].grip : 1) * surf * terrainBonus * (env.assist && !this.isAI ? 1.08 : 1);
+    const chase = this.chase || 1; // rival catch-up boost (race.chaseOf)
+    const gripM = (1 + (chase - 1) * .6) * this.grip * T.grip * env.gripMul * tireF * (env.wear ? COMPOUNDS[this.compound].grip : 1) * surf * terrainBonus * (env.assist && !this.isAI ? 1.08 : 1);
 
     // engine & boosts
     const nitroWant = c.nitro && this.nitro > 0 && canDrive && !this.spinT;
@@ -107,13 +108,13 @@ export class Car {
     const boosting = this.nitroOn || this.boostT > 0;
     const hpF = .72 + .28 * this.hp / PHYS.MAX_HP, fuelF = env.wear && this.fuel <= 0 ? 0 : 1, slowF = this.slowT > 0 ? .45 : 1;
     const draftF = this.drafting ? 1.07 : 1;
-    let vtop = this.vmax * hpF * (boosting ? 1.2 * (this.nitroOn ? this.nitroPower * .95 : 1) : 1) * draftF * (this.slowT > 0 ? .7 : 1) * (this.rough && !dirtProof ? .93 : 1);
+    let vtop = this.vmax * chase * hpF * (boosting ? 1.2 * (this.nitroOn ? this.nitroPower * .95 : 1) : 1) * draftF * (this.slowT > 0 ? .7 : 1) * (this.rough && !dirtProof ? .93 : 1);
     if (inPitLane) vtop = Math.min(vtop, PHYS.PIT_SPEED);
     // pit boxes: slow right down while the crew works on the car
     this.inBox = inPitLane && this.li >= T.pit.box0 && this.li <= T.pit.box1 && this.lat > T.pitDivider;
     if (this.inBox) vtop = Math.min(vtop, PHYS.PIT_BOX_SPEED);
     let af = 0;
-    if (throttle > 0) af += this.pw * hpF * fuelF * slowF * throttle * Math.max(0, 1 - Math.pow(Math.max(vf, 0) / vtop, 2.4));
+    if (throttle > 0) af += this.pw * chase * hpF * fuelF * slowF * throttle * Math.max(0, 1 - Math.pow(Math.max(vf, 0) / vtop, 2.4));
     if (boosting && vf < vtop) af += this.pw * (this.nitroOn ? .85 * this.nitroPower : 1.05);
     if (this.drafting && throttle > 0 && vf < vtop) af += 1.6;
     if (brake > 0) af -= vf > 1 ? 27 * brake : (vf > -13 ? this.pw * .55 * brake : 0);

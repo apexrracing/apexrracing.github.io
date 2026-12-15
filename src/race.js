@@ -18,7 +18,7 @@ import { readControls, keyPressed } from './input.js';
 import { safeName, safeCar } from './net.js';
 import { ghostify, buildCar } from './carModels.js';
 import { recordLap, recordDrift, pushGhost } from './cloud.js';
-import { clamp, wrapAngle, rnd, damp, ordinal, fmtTime, hashStr } from './utils.js';
+import { clamp, wrapAngle, rnd, damp, ordinal, fmtTime, hashStr, smoothstep } from './utils.js';
 
 const T = THREE;
 const STEP = 1 / 120;
@@ -379,13 +379,31 @@ export class Race {
       c.ai.rebuild();
     }
   }
+  // Rivals never give up: a bot that is behind a human gets a catch-up boost that grows with the gap (up to diff.chase, on top speed,
+  // acceleration and grip), plus a small extra push (diff.press) once it is within ~60 m behind or ~30 m ahead of the human, so it
+  // sits on the player's tail and passes when the player slips. Harder modes chase harder.
+  chaseOf(c) {
+    const d = this.diff; if (!d.chase || c.inPit || c.dead > 0) return 1;
+    let g = Infinity, near = 1e9;
+    for (const h of this.online ? this.cars.filter(o => o.isHuman) : this.humans) {
+      if (h.finished || h.eliminated || h.dead > 0) continue;
+      const gp = h.prog - c.prog;
+      if (gp > 0 && gp < g) g = gp;
+      if (Math.abs(gp) < Math.abs(near)) near = gp;
+    }
+    let m = 1;
+    if (isFinite(g)) m += d.chase * smoothstep(0, 1, g / 260);
+    if (near > 0 && near < 60) m += d.press * (1 - near / 60); else if (near <= 0 && near > -30) m += d.press * (1 + near / 30);
+    return m;
+  }
   rubber(c) {
-    const r = this.diff.rubber; if (!r || !this.humans.length) return 1;
+    c.chase = this.chaseOf(c);
+    const r = this.diff.rubber; if (!r || !this.humans.length) return c.chase;
     let lead = null; for (const h of this.online ? this.cars.filter(o => o.isHuman && !o.eliminated) : this.humans) if (!lead || h.prog > lead.prog) lead = h;
     const gap = c.prog - lead.prog;
     // insane rivals never ease off when they lead and chase hard when they are behind
-    if (this.diff.id === 'insane') return gap < 0 ? 1 + clamp(-gap / 220, 0, 1) * .07 : 1;
-    return 1 - clamp(gap / 250, -1, 1) * r;
+    if (this.diff.id === 'insane') return (gap < 0 ? 1 + clamp(-gap / 220, 0, 1) * .03 : 1) * c.chase;
+    return (1 - clamp(gap / 250, -1, 1) * r) * c.chase;
   }
   near(p) { return this.humans.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 70); }
   distToPlayer(p) { return Math.min(...this.humans.map(h => Math.hypot(h.x - p.x, h.z - p.z))); }

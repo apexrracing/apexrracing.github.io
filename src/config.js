@@ -192,10 +192,10 @@ export const SKILL_DEFAULT = { spd: 75, acc: 75, grip: 75, aero: 75, drift: 75, 
 export const SKILL_MAX = { spd: 82, acc: 17.8, grip: 1.6, aero: .0072, drift: 1.45, tough: 2 };
 
 export const DIFFICULTY = [
-  { id: 'easy', n: 'Easy', pace: .68, aggression: .3, rubber: .10, reward: 1 },
-  { id: 'normal', n: 'Normal', pace: .78, aggression: .55, rubber: .06, reward: 1.3 },
-  { id: 'hard', n: 'Hard', pace: .85, aggression: .8, rubber: .03, reward: 1.7 },
-  { id: 'insane', n: 'Insane', pace: 1.06, aggression: 1, rubber: .015, reward: 2.5 },
+  { id: 'easy', n: 'Easy', pace: .68, aggression: .3, rubber: .10, chase: .02, press: 0, reward: 1 },
+  { id: 'normal', n: 'Normal', pace: .78, aggression: .55, rubber: .06, chase: .045, press: .008, reward: 1.3 },
+  { id: 'hard', n: 'Hard', pace: .85, aggression: .8, rubber: .03, chase: .075, press: .02, reward: 1.7 },
+  { id: 'insane', n: 'Insane', pace: 1.06, aggression: 1, rubber: .015, chase: .11, press: .04, reward: 2.5 },
 ];
 
 // Every cup has its own team car: stock and fixed, the player cannot pick or upgrade it for the cup.
