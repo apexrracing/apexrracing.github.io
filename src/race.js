@@ -5,7 +5,27 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { CARS, TRACKS, THEMES, DIFFICULTY, BOT_COLORS, PHYS, MAX_BOTS, botName, fuelRangeFor, trackDef, trackKey, HULL_REF_L, COMPOUNDS } from './config.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+// final "look" pass (high quality): gentle S-curve and saturation, cool shadows / warm highlights,
+// a soft vignette and a light chromatic fringe at the screen edges while boosting
+const GradeShader = {
+  uniforms: { tDiffuse: { value: null }, boost: { value: 0 }, night: { value: 0 }, time: { value: 0 } },
+  vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: `uniform sampler2D tDiffuse;uniform float boost,night,time;varying vec2 vUv;
+    void main(){vec2 d=vUv-.5;float r=length(d);
+      vec2 off=d*r*.022*boost;
+      vec3 c=vec3(texture2D(tDiffuse,vUv-off).r,texture2D(tDiffuse,vUv).g,texture2D(tDiffuse,vUv+off).b);
+      c=mix(c,c*c*(3.-2.*c),.28);
+      float l=dot(c,vec3(.2126,.7152,.0722));
+      c=mix(vec3(l),c,1.1+.06*(1.-night));
+      c+=mix(vec3(-.012,-.002,.02),vec3(.025,.012,-.015),smoothstep(.15,.85,l));
+      c*=1.-smoothstep(.42,.95,r)*(.32+.12*night);
+      c+=(fract(sin(dot(vUv*vec2(913.,577.)+time,vec2(12.9898,78.233)))*43758.5453)-.5)*.018;
+      gl_FragColor=vec4(clamp(c,0.,1.),1.);}`,
+};
+import { CARS, TRACKS, THEMES, DIFFICULTY, BOT_COLORS, PHYS, MAX_BOTS, botName, fuelRangeFor, trackDef, trackKey, HULL_REF_L, COMPOUNDS, SKILL_CAR, SKILL_ID } from './config.js';
+const SKILL_DEF = CARS.find(c => c.id === SKILL_CAR);
 import { buildTrack } from './track.js';
 import { buildWorld } from './world.js';
 import { Car, collideCars } from './vehicle.js';
@@ -114,7 +134,7 @@ export class Race {
       if (hi >= 0) {
         const p = cfg.players[hi], d = CARS.find(c => c.id === p.carId);
         car = new Car(d, { name: p.name, color: p.color, stripe: p.stripe, skin: p.skin, upgrades: p.upgrades, player: hi, number: 1 + hi });
-        if (cfg.skill) car.applySkill(cfg.skill);
+        if (cfg.skill) car.applySkill(SKILL_DEF);
         this.humans[hi] = car;
       } else {
         const ro = cfg.roster && cfg.roster[bot];
@@ -122,7 +142,7 @@ export class Race {
         const lvl = Math.min(3, (cfg.diff ?? 1));
         const up = { engine: lvl, tires: lvl, nitro: lvl, armor: lvl, aero: lvl };
         car = new Car(d, { name: ro ? ro.name : botName(bot), color: ro ? ro.color : BOT_COLORS[bot % BOT_COLORS.length], stripe: ro ? ro.stripe : ['#ffffff', '#ffd23f', '#111111', '#e7f4ff'][bot % 4], upgrades: up, ai: true, number: 2 + bot + 10 });
-        if (cfg.skill) car.applySkill(cfg.skill);
+        if (cfg.skill) car.applySkill(SKILL_DEF);
         car.ai = new AIDriver(car, this.track, this.diff, .975 + rnd() * .05 + (bot === 0 ? .01 : 0));
         car.compound = car.nextCompound = AIDriver.compoundFor((this.laps === Infinity ? 3 : this.laps) * this.track.L / 1000);
         bot++;
@@ -159,6 +179,7 @@ export class Race {
       c.addPass(new RenderPass(this.scene, this.views[0].cam.cam));
       this.bloom = new UnrealBloomPass(new T.Vector2(512, 512), this.world.night ? (this.track.def.theme === 'moon' ? .5 : .8) : .16, this.world.night ? .55 : .35, this.world.night ? (this.track.def.theme === 'moon' ? .95 : .65) : 1.15);
       c.addPass(this.bloom); c.addPass(new OutputPass());
+      this.grade = new ShaderPass(GradeShader); this.grade.uniforms.night.value = this.world.night ? 1 : 0; c.addPass(this.grade);
       this.composer = c;
     }
     this.resize();
@@ -179,7 +200,7 @@ export class Race {
       const mine = e.id === net.selfId;
       const car = new Car(d, { name: e.name, color: e.color, stripe: e.stripe, skin: e.skin, upgrades: e.upgrades, player: mine ? 0 : -1, ai: !!e.bot, number: k + 1 });
       car.netId = e.id; car.isHuman = !e.bot;
-      if (cfg.skill) car.applySkill(cfg.skill);
+      if (cfg.skill) car.applySkill(SKILL_DEF);
       if (mine) this.humans[0] = car;
       else if (e.bot && net.isHost) car.ai = new AIDriver(car, this.track, this.diff, .975 + rnd() * .05);
       else car.remote = true;
@@ -636,9 +657,9 @@ export class Race {
       c.last = t;
       const isBest = t < c.best; c.best = Math.min(c.best, t);
       // records count from every mode (tutorial excepted) for the profile's driver (P1)
-      if (c.player === 0 && this.mode !== 'tutorial' && this.mode !== 'drift' && this.mode !== 'f1' && this.mode !== 'skill' && t > this.track.L / 200) {
+      if (c.player === 0 && this.mode !== 'tutorial' && this.mode !== 'drift' && t > this.track.L / 200) {
         const p0 = this.cfg.players[0];
-        if (recordLap(this.trackKey(), t, { id: p0.carId, c: p0.color })) { this.newRecord = true; this.app.save(); this.notify(c, 'NEW TRACK RECORD  ' + fmtTime(t), 'gold'); sfx.bestLap(); }
+        if (recordLap(this.trackKey(), t, { id: this.cfg.skill ? SKILL_ID : p0.carId, c: p0.color })) { this.newRecord = true; this.app.save(); this.notify(c, 'NEW TRACK RECORD  ' + fmtTime(t), 'gold'); sfx.bestLap(); }
         else if (isBest && c.lap > 1) this.notify(c, 'FASTEST LAP  ' + fmtTime(t), 'good');
       } else if (c.player >= 0 && isBest && c.lap > 1) this.notify(c, 'FASTEST LAP  ' + fmtTime(t), 'good');
       if (c.player >= 0 && this.mode === 'trial') this.ghostLap(c, t);
@@ -648,7 +669,7 @@ export class Race {
         const ls = Math.round(d.lap || 0); d.lap = 0;
         d.bestLap = Math.max(d.bestLap || 0, ls);
         if (ls > 0) this.notify(c, 'LAP SCORE  ' + ls.toLocaleString('en-US'), 'good');
-        if (c.player === 0 && ls > 0) { const p0 = this.cfg.players[0]; if (recordDrift(this.trackKey(), ls, { id: p0.carId, c: p0.color })) { this.newRecord = true; this.app.save(); this.notify(c, 'NEW DRIFT RECORD', 'gold'); } }
+        if (c.player === 0 && ls > 0) { const p0 = this.cfg.players[0]; if (recordDrift(this.trackKey(), ls, { id: this.cfg.skill ? SKILL_ID : p0.carId, c: p0.color })) { this.newRecord = true; this.app.save(); this.notify(c, 'NEW DRIFT RECORD', 'gold'); } }
       }
     } else if (c.lap >= 1 && c.player >= 0) {
       this.notify(c, 'LAP NOT COUNTED', 'bad');
@@ -766,7 +787,7 @@ export class Race {
       mode: this.mode, track: this.cfg.track, laps: this.laps, diff: this.cfg.diff, rows, split: this.split, online: this.online,
       drift: this.mode === 'drift' ? Object.fromEntries(Object.entries(this.drift).map(([k, v]) => [k, Math.round(v.total)])) : null,
       driftLap: this.mode === 'drift' ? Object.fromEntries(Object.entries(this.drift).map(([k, v]) => [k, Math.round(v.bestLap || 0)])) : null,
-      newRecord: !!this.newRecord, trackKey: this.trackKey(), statDelta: this.statDelta, distance: this.humans[0] ? this.humans[0].prog : 0,
+      newRecord: !!this.newRecord, skill: !!this.cfg.skill, trackKey: this.trackKey(), statDelta: this.statDelta, distance: this.humans[0] ? this.humans[0].prog : 0,
     };
   }
 
@@ -780,7 +801,13 @@ export class Race {
 
   render() {
     const R = this.renderer;
-    if (this.composer && !this.split) { this.composer.render(); return; }
+    if (this.composer && !this.split) {
+      if (this.grade) {
+        const c = this.views[0].car, u = this.grade.uniforms, want = c.nitroOn || c.boostT > 0 ? 1 : 0;
+        u.boost.value += (want - u.boost.value) * .08; u.time.value = (u.time.value + .013) % 10;
+      }
+      this.composer.render(); return;
+    }
     const h = innerHeight;
     R.setScissorTest(this.split);
     for (const v of this.views) {

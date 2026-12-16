@@ -288,7 +288,7 @@ export class NetLobby {
   static cleanPatch(d) {
     const o = {}, n = (v, a, b) => Number.isFinite(+v) ? Math.max(a, Math.min(b, Math.round(+v))) : null;
     if (!d || typeof d !== 'object') return o;
-    if (['race', 'f1', 'items', 'skill'].includes(d.mode)) o.mode = d.mode;
+    if (['race', 'f1', 'items'].includes(d.mode)) o.mode = d.mode;
     if (n(d.track, 0, 99) != null) o.track = n(d.track, 0, 99);
     if (n(d.laps, 1, 10) != null) o.laps = n(d.laps, 1, 10);
     if (n(d.bots, 0, 8) != null) o.bots = n(d.bots, 0, 8);
@@ -296,11 +296,7 @@ export class NetLobby {
     if (typeof d.weather === 'string' && /^[a-z]{2,8}$/.test(d.weather)) o.weather = d.weather;
     if (typeof d.wear === 'boolean') o.wear = d.wear;
     if (typeof d.xl === 'boolean') o.xl = d.xl;
-    if (d.skill && typeof d.skill === 'object') {
-      const sk = {};
-      for (const k of ['spd', 'acc', 'grip', 'aero', 'drift', 'tough']) if (n(d.skill[k], 50, 100) != null) sk[k] = n(d.skill[k], 50, 100);
-      if (Object.keys(sk).length) o.skill = sk;
-    }
+    if (typeof d.skill === 'boolean') o.skill = d.skill;
     return o;
   }
   suggest(patch) {

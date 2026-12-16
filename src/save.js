@@ -41,7 +41,7 @@ const DEFAULTS = () => ({
   codes: {},             // code id -> timestamp it was used on this account
   mode: 'normal',        // 'normal' | 'owner' (only once an owner code was used)
   slot: null,            // the inactive mode's progress, kept while the other one is played
-  quick: { track: 0, mode: 'race', laps: 3, bots: 7, diff: 1, weather: 'auto', wear: true },
+  quick: { track: 0, mode: 'race', laps: 3, bots: 7, diff: 1, weather: 'auto', wear: true, skill: false },
   settings: {
     master: .8, music: .45, sfx: .8, engine: .6,
     quality: 'high', units: 'kmh', camera: 0, fps: false, touch: 'auto', shake: 1, assist: false,

@@ -346,7 +346,6 @@ export function flushLeaderboard(renamed = false) {
     for (const kind of ['laps', 'drift']) {
       const B = BOARDS[kind], better = (a, b) => kind === 'laps' ? a < b : a > b;
       for (const [track, rec] of Object.entries(p[kind] || {})) {
-        if (/-xl$/.test(track)) continue; // XL records stay on this device
         const v = rec && rec[B.f]; if (v == null) continue;
         const key = kind + ':' + track, sent = p.lbSent[key];
         if (sent && !better(v, sent.v) && !(renamed && sent.name !== name)) continue;

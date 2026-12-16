@@ -164,12 +164,12 @@ export class HUD {
     if (this.mapOpen && (c.finished || c.eliminated) && this.e.bigHint.textContent.startsWith('Your')) this.e.bigHint.textContent = this.e.bigHint.textContent.replace('Your car stops while the map is open · ', '');
 
     // position / laps
-    const n = r.activeCount();
+    const n = r.activeCount(), sk = r.cfg.skill ? '<em class="h-skill">SKILL</em>' : '';
     if (r.mode === 'trial' || r.mode === 'drift' || r.mode === 'tutorial') {
-      this.set('pos', e.posBox, r.mode === 'tutorial' ? `<small>MODE</small><div><b class="sm">TUTORIAL</b></div>` : r.mode === 'drift' ? `<small>DRIFT SCORE</small><div><b class="sm">${fmtNum((r.drift[c.player] || {}).total || 0)}</b></div>` : `<small>MODE</small><div><b class="sm">TIME TRIAL</b></div>`);
+      this.set('pos', e.posBox, r.mode === 'tutorial' ? `<small>MODE</small><div><b class="sm">TUTORIAL</b></div>` : r.mode === 'drift' ? `<small>DRIFT SCORE${sk}</small><div><b class="sm">${fmtNum((r.drift[c.player] || {}).total || 0)}</b></div>` : `<small>MODE${sk}</small><div><b class="sm">TIME TRIAL</b></div>`);
     } else {
       const p = c.finished ? c.finalPos : r.order.indexOf(c) + 1;
-      this.set('pos', e.posBox, `<small>POSITION</small><div><b>${p}</b><span>/${n}</span></div>`);
+      this.set('pos', e.posBox, `<small>POSITION${sk}</small><div><b>${p}</b><span>/${n}</span></div>`);
     }
     const lapShown = clamp(c.lap, 1, r.laps === Infinity ? 1e9 : r.laps);
     this.set('lap', e.lapBox, `<small>LAP</small><div><b>${Math.max(1, lapShown)}</b>${r.laps === Infinity ? '' : `<span>/${r.laps}</span>`}</div>`);

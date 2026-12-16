@@ -186,10 +186,10 @@ export const XL_SCALE = 2.5;
 export const trackDef = (i, xl) => { const t = TRACKS[i]; return xl && t && t.gp ? { ...t, scale: (t.scale || 1) * XL_SCALE } : t; };
 export const trackKey = (tr, xl) => tr.id + (xl && tr.gp ? '-xl' : '');
 
-// SKILL mode (online): everyone drives the same car; the host sets these six attributes (50-100% of the best value in the game)
-export const SKILL_KEYS = [['spd', 'Top speed'], ['acc', 'Acceleration'], ['grip', 'Grip'], ['aero', 'Aero'], ['drift', 'Drift'], ['tough', 'Toughness']];
-export const SKILL_DEFAULT = { spd: 75, acc: 75, grip: 75, aero: 75, drift: 75, tough: 75 };
-export const SKILL_MAX = { spd: 82, acc: 17.8, grip: 1.6, aero: .0072, drift: 1.45, tough: 2 };
+// SKILL toggle (any mode): every car, bots included, drives on a stock Kaze Drift's stats; only the looks differ.
+// Laps and drift scores set this way go on the leaderboards with car = 'SKILL'.
+export const SKILL_CAR = 'kaze';
+export const SKILL_ID = 'SKILL';
 
 export const DIFFICULTY = [
   { id: 'easy', n: 'Easy', pace: .68, aggression: .3, rubber: .10, chase: .02, press: 0, reward: 1 },

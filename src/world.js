@@ -58,12 +58,15 @@ export function buildWorld(track, opts) {
   const sunDir = new T.Vector3(.5, night ? .35 : .55, .3).normalize();
   const skyMat = new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: skyTop }, mid: { value: skyMid }, bot: { value: skyBot }, sun: { value: sunDir }, night: { value: night ? 1 : 0 }, sunCol: { value: new T.Color(night ? 0xdfe6ff : th.sun) } },
+    uniforms: { top: { value: skyTop }, mid: { value: skyMid }, bot: { value: skyBot }, sun: { value: sunDir }, night: { value: night ? 1 : 0 }, clouds: { value: th.space ? 0 : rain ? .4 : 1 }, sunCol: { value: new T.Color(night ? 0xdfe6ff : th.sun) } },
     vertexShader: 'varying vec3 vP;void main(){vP=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}',
-    fragmentShader: `uniform vec3 top,mid,bot,sun,sunCol;uniform float night;varying vec3 vP;
+    fragmentShader: `uniform vec3 top,mid,bot,sun,sunCol;uniform float night,clouds;varying vec3 vP;
       float h(vec3 p){return fract(sin(dot(p,vec3(12.9898,78.233,45.164)))*43758.5453);}
+      float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(vec3(i,0.)),h(vec3(i+vec2(1,0),0.)),f.x),mix(h(vec3(i+vec2(0,1),0.)),h(vec3(i+1.,0.)),f.x),f.y);}
       void main(){float y=vP.y;vec3 c=y>0.?mix(mid,top,pow(clamp(y,0.,1.),.6)):mix(mid,bot,clamp(-y*4.,0.,1.));
       c=mix(c,bot,smoothstep(.25,-.02,y)*.6);
+      if(night<.5&&y>.0){vec2 p=vP.xz/(y+.15)*1.3;float n=0.,a=.55;for(int i=0;i<5;i++){n+=a*vn(p);p=mat2(1.6,1.2,-1.2,1.6)*p+3.1;a*=.5;}
+        float cl=smoothstep(.5,.78,n)*smoothstep(.02,.3,y);c=mix(c,mix(vec3(1.),sunCol,.15),cl*.55*clouds);}
       float d=max(dot(vP,sun),0.);c+=sunCol*(pow(d,800.)*(night>.5?1.2:3.)+pow(d,12.)*(night>.5?.05:.25));
       if(night>.5){vec3 q=floor(vP*260.);float s=h(q);c+=vec3(step(.9965,s)*smoothstep(.0,.3,y)*(.6+.4*sin(s*900.)));}
       gl_FragColor=vec4(c,1.);}`,

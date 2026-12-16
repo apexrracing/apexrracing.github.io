@@ -1,5 +1,5 @@
 // Arcade vehicle physics + per-car race state and mesh syncing.
-import { PHYS, SKILL_MAX, COMPOUNDS, HULL_REPAIR_PER_KM, HULL_REPAIR_AFTER } from './config.js';
+import { PHYS, COMPOUNDS, HULL_REPAIR_PER_KM, HULL_REPAIR_AFTER } from './config.js';
 import { clamp, wrapAngle, rnd } from './utils.js';
 import { buildCar } from './carModels.js';
 
@@ -30,12 +30,10 @@ export class Car {
     this.u = this.mesh.userData;
     this.reset();
   }
-  // SKILL mode: every car gets the same attributes (50-100% of the best value in the game), only the looks differ
-  applySkill(sk) {
-    const f = k => Math.max(.5, Math.min(1, (+sk[k] || 75) / 100));
-    this.pw = SKILL_MAX.acc * f('acc'); this.vmax = SKILL_MAX.spd * f('spd'); this.grip = SKILL_MAX.grip * f('grip');
-    this.ds = SKILL_MAX.aero * f('aero'); this.dr = SKILL_MAX.drift * f('drift'); this.armor = SKILL_MAX.tough * f('tough');
-    this.mass = 1; this.nitroPower = 1; this.nitroDur = 2.6; this.wear = 1; this.sameCar = true;
+  // SKILL toggle: every car gets a stock (no upgrades) Kaze Drift's stats; only the looks differ
+  applySkill(k) {
+    this.pw = k.pw; this.vmax = k.vt; this.grip = k.gr; this.ds = k.ds; this.dr = k.dr; this.mass = k.mass;
+    this.armor = 1; this.nitroPower = 1; this.nitroDur = 2.6; this.wear = 1; this.sameCar = true;
   }
   reset() {
     Object.assign(this, {
@@ -336,13 +334,17 @@ export class Car {
     }
     if (vn < 0) {
       const imp = -vn;
-      this.vx += nx * imp * 1.3; this.vz += nz * imp * 1.3;
-      const tf = Math.max(.55, 1 - imp * .03);
-      this.vx *= tf; this.vz *= tf;
-      // steer the nose back along the track
+      // split into the part into the wall and the part along it: the wall only takes the first. Glancing
+      // contacts keep all the speed along the wall; only a real hit (well over 7 m/s into it) scrubs some
+      const tx = this.vx - nx * vn, tz = this.vz - nz * vn;
+      const tf = 1 - clamp((imp - 7) * .018, 0, .35);
+      // a small bounce (at least 1.2 m/s) so the car comes off the wall instead of riding along it
+      const out = Math.max(1.2, imp * .3);
+      this.vx = tx * tf + nx * out; this.vz = tz * tf + nz * out;
+      // turn the nose back along the track so the tyres don't keep steering into the wall
       const dh = wrapAngle(T.hd[i] - this.h);
-      if (Math.abs(dh) < 1.4) this.h += dh * Math.min(1, imp * .04);
-      this.yawRate *= .5;
+      if (Math.abs(dh) < 1.4) this.h += dh * clamp(.08 + imp * .035, 0, .6);
+      this.yawRate *= imp > 4 ? .5 : .8;
       if (imp > 3.5) this.damage((imp - 3.5) * 1.3 / this.armor, env);
       if (this.onWall) this.onWall(this, imp, n);
       this.wallHitT = .2;
