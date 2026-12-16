@@ -391,7 +391,6 @@ export class Menu {
     } else {
       opts += `<div class="desc" title="Your hull is repaired every lap (nitro is not refilled). Best laps from every mode go on the world leaderboard.">Unlimited laps against your ghost.</div>${this.leaderboard('laps', tkey)}`;
     }
-    opts += this.skillRow(!!q.skill, 'toggle:skill');
     const space = THEMES[tr.theme].space;
     if (tr.gp) opts += `<div class="row"><span>XL size</span><button class="toggle ${xl ? 'on' : ''}" data-act="toggle:xl"></button><small>${xl ? 'x2.5 · ' + (trackStats(this.trackFor(q.track)).km * XL_SCALE).toFixed(0) + ' km laps' : 'Grand Prix circuits only · 2.5x longer'}</small></div>`;
     opts += `<h2 style="margin-top:12px">WEATHER</h2><div class="wx">${WEATHERS.map(([v, n, d, bg]) => {
@@ -541,7 +540,7 @@ export class Menu {
     if ('skill' in p) out.push('SKILL ' + (p.skill ? 'on' : 'off'));
     return out.join(', ');
   }
-  // SKILL toggle row, shared by the quick race screens and the online lobby
+  // SKILL toggle row (online lobbies only)
   skillRow(on, act) {
     return `<div class="row skillrow ${on ? 'on' : ''}" title="Everyone, AI included, drives on stock Kaze Drift stats. Your car keeps its looks. Records show as SKILL on the leaderboard."><span>Skill</span><button class="toggle ${on ? 'on' : ''}" data-act="${act}"></button><small>All cars equal · Kaze Drift stats</small></div>`;
   }
@@ -797,7 +796,7 @@ export class Menu {
     const players = [this.playerCfg(1)];
     if (kind === 'split') players.push(this.playerCfg(2));
     if (kind === 'split' && players[1].carId === players[0].carId && players[1].color === players[0].color) { players[1].color = '#2fa8ff'; }
-    const cfg = { mode, track: q.track, xl: !!(q.xl && TRACKS[q.track].gp), laps: q.laps, bots: clamp(q.bots, kind === 'split' ? 0 : 1, MAX_BOTS), diff: q.diff, weather: q.weather, wear: q.wear && (mode === 'race' || mode === 'items' || mode === 'f1'), skill: !!q.skill, players };
+    const cfg = { mode, track: q.track, xl: !!(q.xl && TRACKS[q.track].gp), laps: q.laps, bots: clamp(q.bots, kind === 'split' ? 0 : 1, MAX_BOTS), diff: q.diff, weather: q.weather, wear: q.wear && (mode === 'race' || mode === 'items' || mode === 'f1'), players };
     save(); this.app.startRace(cfg);
   }
 
