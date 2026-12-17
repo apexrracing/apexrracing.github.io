@@ -1,5 +1,5 @@
 // Lofted car bodies: smooth cross-section stacks instead of extruded silhouettes. Used by the cars that
-// need an organic shape (hatch, retro coupe, bug, roadster, prancing-horse supercar, classic 911).
+// need an organic shape (hatch, retro coupe, bug, roadster, mid-engine supercar, classic rear-engine coupe).
 import * as THREE from 'three';
 import { toCreasedNormals, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 const T = THREE;
@@ -235,7 +235,7 @@ LOFT.volt = C => {
   return { wr, ww: .3, wb: .62, spokes: 5, rim: 'dark', roof: [1.28, -.3] };
 };
 
-// ── Apex One: a mid-engine prancing-horse supercar — pointed nose, glass canopy, side scoops, flying buttresses, round tail lamps ──
+// ── Apex One: a mid-engine supercar — pointed nose, glass canopy, side scoops, flying buttresses, round tail lamps ──
 LOFT.apex = C => {
   const { Wd, L2 } = C, wr = .37, wz = .6 * L2, ar = wr + .08;
   const bodyK = [

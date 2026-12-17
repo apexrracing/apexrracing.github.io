@@ -884,6 +884,7 @@ img.bdg.big { width: 44px; height: 44px; flex: none; }
 .skillrow .skilldesc { flex-basis: 100%; line-height: 1.35; color: var(--ink3); }
 .skillrow.on .skilltag { background: var(--acc); }
 .lbrows small.skilltag { color: #fff; background: var(--acc); }
+.lbrows small.skilltag.aitag { background: #6b7280; }
 
 /* race HUD: deeper glass with a hairline highlight, crisper numbers */
 .hud .glass { background: linear-gradient(180deg, rgba(22, 25, 36, .74), rgba(8, 10, 16, .64)); border: 0; border-radius: 8px;

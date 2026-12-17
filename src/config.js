@@ -23,7 +23,7 @@ export const CARS = [
   { id: 'baja', n: 'Dakar Classic', d: 'Air-cooled seventies coupe with a ducktail and rally-bred suspension. Fast on any surface and built to fly.', c: '#e8792b', s: '#1d1d1f', pw: 16.6, vt: 76, gr: 1.62, ds: .0038, mass: 1.25, dr: 1.15, len: 4.6, wd: 2.1, wing: 0, h: 1.2, rally: 1, price: 46000, lvl: 22 },
   { id: 'proto', n: 'LMP Prototype', d: 'Endurance prototype. Enormous downforce, glued to the road at speed.', c: '#1b2a4a', s: '#35e0c8', pw: 16.8, vt: 80, gr: 1.5, ds: .0072, mass: .95, dr: .8, len: 4.8, wd: 2.06, wing: 1, h: .85, price: 55000, lvl: 26 },
   // reward car: free for every driver who reaches its level
-  { id: 'apex', n: 'Apex One', d: 'The level 30 reward. A prancing-horse supercar and the quickest car in the game, given only to the best.', c: '#d40a14', s: '#ffd400', pw: 17.8, vt: 82, gr: 1.56, ds: .0068, mass: 1.05, dr: .92, len: 4.7, wd: 2.12, wing: 1, h: .8, price: 0, lvl: 30, reward: 1 },
+  { id: 'apex', n: 'Apex One', d: 'The level 30 reward. A mid-engine supercar and the quickest car in the game, given only to the best.', c: '#d40a14', s: '#ffd400', pw: 17.8, vt: 82, gr: 1.56, ds: .0068, mass: 1.05, dr: .92, len: 4.7, wd: 2.12, wing: 1, h: .8, price: 0, lvl: 30, reward: 1 },
 ];
 
 // ── Skins: three per car, bought with credits (the better, the dearer). Purely visual.
@@ -173,12 +173,12 @@ export const TRACKS = [
     forks: [{ a: .27, b: .4, L: 14, R: 14, kinds: ['boost', 'drift'], n: 'Knot Bend' }, { a: .6, b: .73, L: 16, R: 16, kinds: ['jump', 'dip+rough'], n: 'Deep Cut' }],
   },
   // ── Grand Prix circuits: real layouts and heights, shortened for an arcade race. Open after the Expert Cup. ──
-  { id: 'monza', lock: 'expert', gp: 1, scale: 2.2, n: 'Monza', d: 'The Temple of Speed: flat-out straights, heavy braking into chicanes and the big Parabolica.', theme: 'gpmonza', w: 16, grip: 1, bank: .3, pts: GP_MONZA },
-  { id: 'spa', lock: 'expert', gp: 1, scale: 2.2, n: 'Spa-Francorchamps', d: 'The Ardennes classic: the Eau Rouge climb, the Kemmel straight and a lap that never lets go.', theme: 'gpspa', w: 15, grip: 1, bank: .4, pts: GP_SPA },
-  { id: 'suzuka', lock: 'expert', gp: 1, scale: 2.2, n: 'Suzuka', d: 'Figure-eight Grand Prix track with the Esses, the Spoon curve and a bridge crossing over the circuit.', theme: 'gpsuzuka', w: 15, grip: 1, bank: .4, cross: true, pts: GP_SUZUKA },
-  { id: 'silverstone', lock: 'expert', gp: 1, scale: 2.2, n: 'Silverstone', d: 'Fast, flowing airfield circuit: Copse, Maggotts, Becketts and the Hangar Straight.', theme: 'gpsilverstone', w: 16, grip: 1, bank: .3, pts: GP_SILVERSTONE },
-  { id: 'monaco', lock: 'expert', gp: 1, scale: 2.2, n: 'Monaco', d: 'Barriers on both sides through the harbour streets: the hairpin, the tunnel run and the chicane.', theme: 'gpmonaco', w: 14, grip: 1, bank: .1, pts: GP_MONACO },
-  { id: 'nurburg', lock: 'expert', gp: 1, scale: 2.2, n: 'Nürburgring', d: 'The Eifel Grand Prix circuit: the Castrol-S chicane, the Veedol chicane and a long run through the forest.', theme: 'gpnurburg', w: 15, grip: 1, bank: .4, pts: GP_NURBURG },
+  { id: 'monza', lock: 'expert', gp: 1, scale: 2.2, n: 'Parco Veloce', d: 'A royal park built for speed: flat-out straights, heavy braking into chicanes and a huge final curve.', theme: 'gpmonza', w: 16, grip: 1, bank: .3, pts: GP_MONZA },
+  { id: 'spa', lock: 'expert', gp: 1, scale: 2.2, n: 'Ardennes Ring', d: 'A forest classic: a steep climb out of the valley, a long uphill straight and a lap that never lets go.', theme: 'gpspa', w: 15, grip: 1, bank: .4, pts: GP_SPA },
+  { id: 'suzuka', lock: 'expert', gp: 1, scale: 2.2, n: 'Ise Eight', d: 'Figure-eight Grand Prix track: a ribbon of esses, a long hooked curve and a bridge crossing over the circuit.', theme: 'gpsuzuka', w: 15, grip: 1, bank: .4, cross: true, pts: GP_SUZUKA },
+  { id: 'silverstone', lock: 'expert', gp: 1, scale: 2.2, n: 'Old Airfield', d: 'Fast, flowing airfield circuit: quick sweepers, a high-speed snake of bends and a long hangar straight.', theme: 'gpsilverstone', w: 16, grip: 1, bank: .3, pts: GP_SILVERSTONE },
+  { id: 'monaco', lock: 'expert', gp: 1, scale: 2.2, n: 'Riviera Streets', d: 'Barriers on both sides through the harbour streets: the hairpin, the tunnel run and the chicane.', theme: 'gpmonaco', w: 14, grip: 1, bank: .1, pts: GP_MONACO },
+  { id: 'nurburg', lock: 'expert', gp: 1, scale: 2.2, n: 'Eifel Forest', d: 'A hill-country Grand Prix circuit: a tight opening chicane, a fast last chicane and a long run through the forest.', theme: 'gpnurburg', w: 15, grip: 1, bank: .4, pts: GP_NURBURG },
 ];
 
 // XL: the Grand Prix circuits can be driven at 2.5x their usual size (about 19 km a lap)

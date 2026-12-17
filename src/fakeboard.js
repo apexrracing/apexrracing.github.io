@@ -1,5 +1,5 @@
-// House rivals: every world leaderboard is topped up to 10 rows with made-up drivers, so a new
-// board never looks empty. A rival's time is the track's reference lap, scaled by how fast their
+// House rivals: every world leaderboard is topped up to 10 rows with AI drivers, so a new
+// board never looks empty. They are always shown with an AI tag, so nobody mistakes them for real players. A rival's time is the track's reference lap, scaled by how fast their
 // car really is and by how well they drove it, so they are beatable in a good car. They only live
 // on the client: real rows push them down, and they are never written to the cloud.
 import { CARS, TRACKS } from './config.js';
@@ -31,7 +31,8 @@ function rng(seed) {
 }
 
 // best clean lap of a fully upgraded Hypercar driven by the Insane AI, alone on the track, nitro
-// included (measured with the game's own physics; re-measure if a track or the physics change)
+// included (measured with the game's own physics; re-measure if a track or the physics change, and
+// update minLap() in firestore.rules to match: the server rejects laps under 70% of these)
 const REF_LAP = {
   sakura: 29.5, coast: 31.36, alpine: 38.88, forest: 35.69, neon: 39.73, canyon: 35.59, volcano: 37.2, arctic: 37.85,
   jungle: 41.98, moon: 34.64, metro: 59.87, dunes: 41.5, knot: 48.65, monza: 96.85, spa: 100.33, suzuka: 97.36,
@@ -91,5 +92,6 @@ export function mergeBoard(kind, key, board, trackFor, mine) {
   let me = board && board.me, rank = null;
   const v = me ? me[f] : mine;
   if (v != null) rank = (board && board.rank != null ? board.rank : 1 + real.filter(r => better(r[f], v)).length) + fakeRows(kind, key, trackFor).filter(r => better(r[f], v)).length;
-  return { rows, me, rank, total: (board && !board.error ? board.total : 0) + 10 };
+  const humans = board && !board.error ? board.total || 0 : 0;
+  return { rows, me, rank, total: humans + 10, humans };
 }

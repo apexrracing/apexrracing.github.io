@@ -566,7 +566,7 @@ export function buildWorld(track, opts) {
     for (const l of blds) for (const p of l) if (rng() < .35) neon.push({ x: p.x, y: p.sy * (.3 + rng() * .5), z: p.z, sx: p.sx * 1.02, sy: 1.2 + rng() * 2, sz: p.sz * 1.02, ry: p.ry, c: new T.Color(signCols[Math.floor(rng() * 5)]) });
     inst(new T.BoxGeometry(1, 1, 1), new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.4 }), neon, false);
   }
-  // a sunny harbour town (Monaco): pastel blocks with shuttered windows, terracotta roofs and a few palms are added by the theme
+  // a sunny harbour town (Riviera Streets): pastel blocks with shuttered windows, terracotta roofs and a few palms are added by the theme
   function buildTown() {
     const facade = [['#efe3c8', '#d9c6a0'], ['#e8c9a6', '#c9a27a'], ['#f2efe6', '#cfc9bb'], ['#dcb89a', '#b98d6e']];
     const mats = facade.map(([base, sh]) => new T.MeshStandardMaterial({

@@ -1,6 +1,6 @@
 # Apex Racing
 
-An arcade racer for the browser, built with three.js and Vite. It has 19 tracks: thirteen invented ones with bridges, jumps, big elevation changes and route splits, and, at the end of the list in gold, six Grand Prix circuits (Monza, Spa-Francorchamps, Suzuka, Silverstone, Monaco, Nürburgring). You can race solo or two-player split-screen.
+An arcade racer for the browser, built with three.js and Vite. It has 19 tracks: thirteen invented ones with bridges, jumps, big elevation changes and route splits, and, at the end of the list in gold, six Grand Prix circuits (Parco Veloce, Ardennes Ring, Ise Eight, Old Airfield, Riviera Streets, Eifel Forest), modelled on real circuits but renamed. You can race solo or two-player split-screen.
 
 ## Play
 
@@ -34,7 +34,7 @@ The full map never pauses the race: your own car brakes to a stop while it is op
 ## Modes
 
 - **Career**: five cups, from Rookie to Legend.
-- **Quick Race**, **F1** and **Power-ups**. F1 is the classic mode: only steering, gas and brake. There is no nitro, no drifting, no items and no jump ramps, and the pit rules still apply when wear is on.
+- **Quick Race**, **Pure** and **Power-ups**. Pure is the classic mode: only steering, gas and brake. There is no nitro, no drifting, no items and no jump ramps, and the pit rules still apply when wear is on.
 - **Power-ups**: the item boxes hold missiles, shields, oil, turbos, jumps, repairs, and (with wear on) refuels and fresh tyres. What you get depends on what you need.
 - **Time Trial**, against your own ghost.
 - **Drift Attack**.
@@ -54,7 +54,7 @@ Races use at most 8 bots (BOT 1 … BOT 8).
 ## Progress
 
 - **Levels** (1–50): every race gives XP. The Apex One is free at level 30, and anyone already past level 30 gets it automatically. Each level pays credits, and some levels unlock cars, upgrade steps or the custom paint mixer. Click the **LV** chip at the top to see what every level unlocks and how much XP is left.
-- **World leaderboards**: your best lap on each track, from any mode, is posted to the world leaderboard. Drift Attack has its own board for the best single-lap score. In Time Trial your hull is repaired every lap, but your nitro is not refilled.
+- **World leaderboards**: every board is topped up to ten rows with computer rivals, always tagged **AI**. The server rejects lap times under 70% of each track's reference lap (`minLap` in `firestore.rules`, from `REF_LAP` in `src/fakeboard.js`). Your best lap on each track, from any mode, is posted to the world leaderboard. Drift Attack has its own board for the best single-lap score. In Time Trial your hull is repaired every lap, but your nitro is not refilled.
 - **Wear** (Quick Race option and the cups from the Pro Cup up): a full tank lasts 3.5 laps on every track. Run dry and the engine dies: the car rolls to a stop, waits 2 seconds, then continues with a three-quarter tank. Tyres keep full grip down to 30% and then lose it. Driving through the pit boxes (in every mode) keeps you at the 80 km/h pit limit, repairs the hull and fills the tank, adds a quarter of nitro, and fits new tyres only if yours are below 40%.
 - **Google sign-in** (Settings) keeps levels, cars, upgrades, credits, records, ghosts and used codes on every device. Settings stay on each device.
 - **Codes**: Settings → Redeem code. Each code works once per account; Reset progress frees the codes again. Owner codes add an owner/normal-player switch in Settings that keeps the same account and name.
@@ -73,9 +73,9 @@ The soundtrack was made by Noah (`public/music/menu.mp3` for the menus, `public/
 
 ## Tracks
 
-Every route split is a real choice. One side might have a jump, boost pads, a drift zone or a gravel shortcut, and the other side something different. Both sides take about the same time if you drive them well. Crossing layouts such as Sky Highway, Triple Knot and Suzuka pass over themselves on bridges.
+Every route split is a real choice. One side might have a jump, boost pads, a drift zone or a gravel shortcut, and the other side something different. Both sides take about the same time if you drive them well. Crossing layouts such as Sky Highway, Triple Knot and Ise Eight pass over themselves on bridges.
 
-The six **Grand Prix circuits** (also in an **XL** version, 2.5 times longer, about 19 km a lap; XL records stay on your device) open when you finish in the top three of the Expert Cup. Their layouts come from OpenStreetMap data (via [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT; © OpenStreetMap contributors, ODbL) and their heights from the Copernicus 90 m terrain model (through open-meteo.com). They are drawn at 2.2 times the size of the other tracks (about 7.5 km a lap, so Grand Prix races in a cup are capped at 3 laps), widened and smoothed for an arcade car by `tools/make-gp-tracks.mjs`, which writes `src/gpTracks.js`. Suzuka keeps its figure-eight crossover.
+The six **Grand Prix circuits** (also in an **XL** version, 2.5 times longer, about 19 km a lap; XL records stay on your device) open when you finish in the top three of the Expert Cup. Their layouts come from OpenStreetMap data (via [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT; © OpenStreetMap contributors, ODbL) and their heights from the Copernicus 90 m terrain model (through open-meteo.com). They are drawn at 2.2 times the size of the other tracks (about 7.5 km a lap, so Grand Prix races in a cup are capped at 3 laps), widened and smoothed for an arcade car by `tools/make-gp-tracks.mjs`, which writes `src/gpTracks.js`. Ise Eight keeps its figure-eight crossover. The circuits carry invented names so the game uses no circuit trademarks; their ids in the code (`monza`, `spa`, `suzuka`, `silverstone`, `monaco`, `nurburg`) stay the same so saves and leaderboards keep working.
 
 ## Project layout
 
@@ -104,6 +104,8 @@ tools/
 Run `node tools/validate-tracks.mjs` after you edit a track in `config.js`.
 
 ## Credits
+
+The in-game **Settings → Privacy & credits** page (`public/privacy.html`) holds the privacy policy and the full credits.
 
 The fonts are Barlow and Barlow Condensed (SIL Open Font License, see `src/fonts/OFL-LICENSE.txt`). Everything else is procedural.
 

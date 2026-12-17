@@ -10,11 +10,19 @@ service cloud.firestore {
     function validCar(d) { return d.car is string && d.car.size() <= 24 && d.c is string && d.c.size() <= 9 && d.at == request.time; }
 
     // laps/{trackId}/rows/{uid}: one row per player per track = their best lap (any mode)
+    // fastest lap the server accepts on each track: 70% of the reference lap in fakeboard.js (a fully
+    // upgraded Hypercar driven by the Insane AI with nitro). Anything quicker is a forged time.
+    // A track missing from this list falls back to the general 5 s floor.
+    function minLap(track) {
+      let m = {'sakura': 20, 'coast': 21, 'alpine': 27, 'forest': 24, 'neon': 27, 'canyon': 24, 'volcano': 26, 'arctic': 26, 'jungle': 29, 'moon': 24, 'metro': 41, 'dunes': 29, 'knot': 34, 'monza': 67, 'spa': 70, 'suzuka': 68, 'silverstone': 65, 'monaco': 71, 'nurburg': 71, 'monza-xl': 161, 'spa-xl': 160, 'suzuka-xl': 155, 'silverstone-xl': 149, 'monaco-xl': 159, 'nurburg-xl': 161};
+      return track in m ? m[track] : 5;
+    }
+
     match /laps/{track}/rows/{uid} {
       function validRow() {
         let d = request.resource.data;
         return d.keys().hasOnly(['name', 't', 'car', 'c', 'at']) && d.keys().hasAll(['name', 't', 'car', 'c', 'at'])
-          && validName(d.name) && d.t is number && d.t >= 5 && d.t < 1800 && validCar(d) && track.size() <= 40;
+          && validName(d.name) && d.t is number && d.t >= 5 && d.t >= minLap(track) && d.t < 1800 && validCar(d) && track.size() <= 40;
       }
       allow read: if true;
       allow create: if signedIn(uid) && validRow();
