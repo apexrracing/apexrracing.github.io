@@ -79,9 +79,11 @@ export function buildWorld(track, opts) {
   const sun = new T.DirectionalLight(th.space ? th.sun : night ? 0x9aa8ff : th.sun, th.space ? 1.7 : night ? .45 : 2.4);
   sun.position.copy(sunDir).multiplyScalar(150);
   sun.castShadow = quality !== 'low';
-  const sm = quality === 'high' ? 2048 : 1024;
+  // the shadow box is 100 m wide and sits ahead of the car (see focus), where the camera looks: as sharp
+  // as the old 140 m box at 2048 px with about half the pixels
+  const sm = quality === 'high' ? 1536 : 1024;
   sun.shadow.mapSize.set(sm, sm);
-  Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 400 });
+  Object.assign(sun.shadow.camera, { left: -50, right: 50, top: 50, bottom: -50, near: 10, far: 400 });
   sun.shadow.bias = -.0005; sun.shadow.normalBias = .04;
   scene.add(sun, sun.target);
 
@@ -751,7 +753,8 @@ export function buildWorld(track, opts) {
         else { m.color.set(0x1a0606); m.emissive.set(0x000000); }
       });
     },
-    focus(x, y, z) {
+    focus(x, y, z, h) {
+      if (h != null) { x += Math.sin(h) * 22; z += Math.cos(h) * 22; } // centre the shadows ahead of the car
       sun.position.set(x + sunDir.x * 150, y + sunDir.y * 150, z + sunDir.z * 150);
       sun.target.position.set(x, y, z); sun.target.updateMatrixWorld();
     },

@@ -466,7 +466,7 @@ export class Race {
     this.acc = Math.min((this.acc || 0) + dt, .1);
     while (this.acc >= STEP) {
       this.acc -= STEP;
-      for (const c of this.cars) if (!c.eliminated && !c.remote) c.step(STEP, this.env);
+      for (const c of this.cars) if (!c.eliminated && !c.remote) { c.ipx = c.x; c.ipy = c.y; c.ipz = c.z; c.iph = c.h; c.step(STEP, this.env); }
       collideCars(this.cars.filter(c => !c.eliminated && !c.netHidden), this.env, (a, b, imp, x, z) => this.onCarHit(a, b, imp, x, z));
     }
     if (this.online) this.netUpdate(dt);
@@ -539,7 +539,17 @@ export class Race {
     if (this.items) this.items.update(dt);
     if (this.mode === 'trial') this.updateGhost(dt);
     if (this.tut) this.updateTutorial(dt);
+    // draw each car between its last two physics steps (the physics runs at a fixed 120 Hz, the screen
+    // at whatever rate it has: without this a 144 Hz screen gets one step on some frames and none on
+    // others, a faint stutter). The true state is put back after the cameras and world are updated.
+    const ia = this.acc / STEP, lerped = [];
+    for (const c of this.cars) {
+      if (c.remote || c.eliminated || c.ipx == null || Math.abs(c.x - c.ipx) + Math.abs(c.z - c.ipz) > 5) continue; // a reset: don't slide
+      lerped.push(c, c.x, c.y, c.z, c.h);
+      c.x = c.ipx + (c.x - c.ipx) * ia; c.y = c.ipy + (c.y - c.ipy) * ia; c.z = c.ipz + (c.z - c.ipz) * ia; c.h = c.iph + wrapAngle(c.h - c.iph) * ia;
+    }
     for (const c of this.cars) { if (!c.eliminated && !c.netHidden) { c.syncMesh(dt, this.time + this.cd, this.track); this.fx.carFx(c, dt, this.track); } }
+    this.carDetail();
     this.fx.update(dt);
 
     // cameras / audio / hud
@@ -556,7 +566,8 @@ export class Race {
       v.hud.update(dt);
     }
     this.world.update(this.time + (5.4 - this.cd), dt, this.views[0].cam.cam);
-    const p0 = this.views[0].watch || this.humans[0]; this.world.focus(p0.x, p0.y, p0.z);
+    const p0 = this.views[0].watch || this.humans[0]; this.world.focus(p0.x, p0.y, p0.z, p0.h);
+    for (let k = 0; k < lerped.length; k += 5) { const c = lerped[k]; c.x = lerped[k + 1]; c.y = lerped[k + 2]; c.z = lerped[k + 3]; c.h = lerped[k + 4]; }
 
     // end conditions
     if (!this.over) {
@@ -573,6 +584,24 @@ export class Race {
       if (this.endT <= 0 && !this.resultsShown) { this.resultsShown = true; this.app.onRaceEnd(this.results()); }
     }
     music.setIntensity(this.humans.some(h => this.laps !== Infinity && h.lap === this.laps) ? 1.5 : 1);
+  }
+
+  // distant cars: no real shadow past ~45 m (the soft blob under them stays) and no wheel insides
+  // (rim, barrel, brake disc, caliper: about 16 pieces a car) past ~60 m, where they are a few pixels
+  carDetail() {
+    const cp = this.views[0].cam.cam.position;
+    for (const c of this.cars) {
+      if (c.eliminated) continue;
+      if (!c.lod) {
+        const u = c.mesh.userData, casters = [];
+        c.mesh.traverse(o => { if (o.isMesh && o.castShadow) casters.push(o); });
+        c.lod = { casters, inner: u.wheels.flatMap(w => [...w.children.slice(1), w.parent.children[0]]), shadow: true, near: true };
+      }
+      const d = c.player >= 0 ? 0 : Math.hypot(c.x - cp.x, c.y - cp.y, c.z - cp.z), L = c.lod;
+      const shadow = L.shadow ? d < 50 : d < 40, near = L.near ? d < 65 : d < 55; // a little slack so they don't flicker at the edge
+      if (shadow !== L.shadow) { L.shadow = shadow; for (const o of L.casters) o.castShadow = shadow; }
+      if (near !== L.near) { L.near = near; for (const o of L.inner) o.visible = near; }
+    }
   }
 
   toggleMap(v, open = !v.mapOpen) { v.mapOpen = open; v.hud.setMap(open); }

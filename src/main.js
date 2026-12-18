@@ -300,7 +300,14 @@ lockZoom();
 addEventListener('pointerup', () => { if (P.settings.autoFull && fsApi() && !isFullscreen()) enterFullscreen(); }, { passive: true });
 app.applySettings();
 menu.show('title');
-initCloud();
+// Firebase (sign-in, leaderboards, cloud save) starts once the title screen is up and the browser is
+// idle, or at the first key/tap, so its set-up never competes with the first frames
+{
+  let started = false;
+  const start = () => { if (started) return; started = true; removeEventListener('pointerdown', start); removeEventListener('keydown', start); initCloud(); };
+  addEventListener('pointerdown', start, { passive: true }); addEventListener('keydown', start);
+  if (window.requestIdleCallback) requestIdleCallback(start, { timeout: 2500 }); else setTimeout(start, 1200);
+}
 // refresh the screen when leaderboard data or the account changes (menus only, never mid-race)
 cloud.on(() => { if (app.state !== 'race') menu.cloudChanged(); });
 requestAnimationFrame(loop);
