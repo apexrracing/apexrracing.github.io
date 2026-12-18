@@ -407,32 +407,3 @@ function computeItemRows(T) {
     T.itemRows.push(i);
   }
 }
-
-// Builds a 2D path for menu thumbnails / minimap without full geometry
-export function previewPath(def, n = 360) {
-  const T = buildTrack(def);
-  const pts = [];
-  const stepI = Math.max(1, Math.floor(T.N / n));
-  for (let i = 0; i < T.N; i += stepI) pts.push([T.xs[i], T.zs[i], T.ys[i]]);
-  return { pts, T };
-}
-
-// Polylines for 2D drawing (minimap, menu cards): the main road plus both routes of every fork.
-export function trackPolylines(T, stride = 3) {
-  const out = [], { N, xs, zs, rx, rz, env, offL, offR } = T;
-  let cur = null;
-  for (let k = 0; k <= N; k += stride) {
-    const i = k % N;
-    if (env[i] > .02) { if (cur) { out.push(cur); cur = null; } continue; }
-    if (!cur) cur = [];
-    cur.push([xs[i], zs[i]]);
-  }
-  if (cur) out.push(cur);
-  if (out.length > 1 && env[0] <= .02) { const last = out.pop(); out[0] = last.concat(out[0]); }
-  for (const f of T.forks) for (const o of [i => -offL[i], i => offR[i]]) {
-    const pl = [];
-    for (let i = f.a - stride; i <= f.b + stride; i += 1) { const q = (i + N) % N, l = o(q); pl.push([xs[q] + rx[q] * l, zs[q] + rz[q] * l]); }
-    out.push(pl);
-  }
-  return out;
-}

@@ -1,9 +1,9 @@
 // Entry point: renderer, main loop, app state machine, rewards & achievements.
 import * as THREE from 'three';
 import { missionsAfterRace } from './missions.js';
-import { CARS, TRACKS, CUPS, POINTS, DIFFICULTY, ACHIEVEMENTS, badgeHtml, BOT_COLORS, levelReward, SKINS } from './config.js';
-import { profile, save, saveNow, level, upgradesOf, paintOf, unlock, payLevels, grantSkin } from './save.js';
-import { initInput, pollInput, endFrame, pausePressed, isTouchDevice, setupTouch, resetTouch, touchMap, keyPressed, KEY_HELP } from './input.js';
+import { CARS, TRACKS, CUPS, POINTS, DIFFICULTY, ACHIEVEMENTS, badgeHtml, levelReward, SKINS } from './config.js';
+import { profile, save, saveNow, level, unlock, payLevels, grantSkin } from './save.js';
+import { initInput, pollInput, endFrame, pausePressed, isTouchDevice, setupTouch, resetTouch, touchMap } from './input.js';
 import { initAudio, setVolumes, suspendAudio, sfx, music } from './audio.js';
 import { Race } from './race.js';
 import { Menu } from './menu.js';
@@ -11,7 +11,7 @@ import { lockZoom, fsApi, isFullscreen, enterFullscreen } from './fullscreen.js'
 import { net } from './net.js';
 import { EVENTS, dayKey, addDays, goalMet, streakBonus } from './events.js';
 import { initCloud, cloud } from './cloud.js';
-import { $, clamp, fmtTime, ordinal, fmtNum, rnd } from './utils.js';
+import { $, ordinal, fmtNum, rnd } from './utils.js';
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, powerPreference: 'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -33,8 +33,9 @@ const app = {
   applySettings() {
     const s = P.settings;
     const pr = s.quality === 'high' ? Math.min(devicePixelRatio, 2) : s.quality === 'medium' ? Math.min(devicePixelRatio, 1.25) : .85;
-    renderer.setPixelRatio(pr);
+    autoQ.base = pr; autoQ.scale = 1; autoQ.apply();
     renderer.shadowMap.enabled = s.quality !== 'low';
+    if (app.menu) app.menu.shadowDirty = true;
     renderer.setSize(innerWidth, innerHeight, false);
     setVolumes({ master: s.master, music: s.music, sfx: s.sfx, engine: s.engine });
     $('fps').style.display = s.fps ? 'block' : 'none';
@@ -82,9 +83,9 @@ function startRace(cfg) {
       app.race = new Race(cfg, app);
       app.state = 'race';
       resetTouch();
-      $('touch').classList.toggle('on', !!app.touch && !app.race.split);
+      $('touch').classList.toggle('on', !!app.touch);
       $('touch').classList.toggle('f1', cfg.mode === 'f1'); // F1: gas, brake and steering only
-      if (app.touch && !app.race.split && !$('touch').firstChild) setupTouch($('touch'));
+      if (app.touch && !$('touch').firstChild) setupTouch($('touch'));
       ensurePauseButton();
     } catch (e) {
       console.error(e);
@@ -100,7 +101,6 @@ function ensurePauseButton() {
   if (!app.touch) { if (b) b.remove(); return; }
   if (!b) { b = document.createElement('button'); b.className = 'touch-pause'; b.textContent = '❚❚'; b.onclick = () => pause(true); document.body.appendChild(b); }
   let m = document.querySelector('.touch-mapbtn');
-  if (app.race && app.race.split) { if (m) m.remove(); return; }
   if (!m) { m = document.createElement('button'); m.className = 'touch-mapbtn'; m.textContent = '🗺'; m.title = 'Track map'; m.addEventListener('pointerdown', e => { e.preventDefault(); touchMap(); }); document.body.appendChild(m); }
 }
 
@@ -138,7 +138,7 @@ function onRaceEnd(res) {
   const me = res.rows.find(r => r.player === 0);
   const out = { res, cfg, credits: 0, xp: 0, lines: [] };
   const diffR = DIFFICULTY[cfg.diff ?? 1].reward;
-  if (!res.split && me) {
+  if (me) {
     let cr = 0;
     if (res.mode === 'tutorial') { cr = P.tutDone ? 100 : 1500; out.lines.push(P.tutDone ? 'Tutorial lap' : 'Tutorial complete · first-time bonus'); P.tutDone = true; }
     else if (res.mode === 'trial') { cr = res.newRecord ? 600 : 150; out.lines.push(res.newRecord ? 'New track record' : 'Practice bonus'); }
@@ -190,7 +190,6 @@ function onRaceEnd(res) {
     if (P.stats.podiums >= 5) app.achieve('podium5');
     if ((P.stats.missileHits || 0) >= 5) app.achieve('missile5');
   }
-  if (res.split) app.achieve('split');
   // career
   if (cfg.cup) {
     const C = P.career;
@@ -212,7 +211,7 @@ function onRaceEnd(res) {
     }
   }
   // daily event: the goal pays once per day, the streak adds to the credits
-  if (cfg.event && !res.split && !res.online && me && Number.isInteger(cfg.eventIdx) && EVENTS[cfg.eventIdx]) {
+  if (cfg.event && !res.online && me && Number.isInteger(cfg.eventIdx) && EVENTS[cfg.eventIdx]) {
     const EV = P.events, key = cfg.eventKey || dayKey(), ev = EVENTS[cfg.eventIdx];
     if (EV.done[key] == null) {
       const ok = goalMet(ev.goal, res, me);
@@ -231,7 +230,7 @@ function onRaceEnd(res) {
     }
   }
   // missions (from level 5): progress from this race, XP for every mission finished
-  if (!res.split && me) {
+  if (me) {
     const mdone = missionsAfterRace({ mode: res.mode, online: !!res.online, pos: me.pos, dmg: me.dmg ?? 100, track: cfg.track, diff: cfg.diff ?? 1, drift: res.drift?.[0] || 0, km: (res.distance || 0) / 1000, missiles: res.statDelta?.missileHits || 0 });
     if (mdone.length) {
       const xp = mdone.reduce((a, m) => a + m.xp, 0); out.missions = mdone; out.xp += xp;
@@ -249,11 +248,32 @@ function onRaceEnd(res) {
   menu.results(out);
 }
 
+// ── auto quality ──
+// When the frame rate stays under ~45 fps, render at a lower resolution (down to 55% of the
+// quality setting); when it holds ~58+ again, step back up. A step down right after a step up
+// means the machine sits on the edge: then stay down for a minute instead of flickering.
+const autoQ = {
+  base: 1, scale: 1, ema: 1 / 60, slow: 0, fast: 0, lastUp: -1e9, holdUntil: 0,
+  apply() { renderer.setPixelRatio(this.base * this.scale); renderer.setSize(innerWidth, innerHeight, false); },
+  tick(dt, now) {
+    if (document.hidden || !dt) return;
+    this.ema += (dt - this.ema) * .05;
+    if (this.ema > 1 / 45) { this.slow += dt; this.fast = 0; } else if (this.ema < 1 / 58) { this.fast += dt; this.slow = 0; } else this.slow = this.fast = 0;
+    if (this.slow > 1.5 && this.scale > .56) {
+      if (now - this.lastUp < 10000) this.holdUntil = now + 60000;
+      this.scale = Math.max(.55, this.scale * .85); this.apply(); this.slow = 0; this.ema = 1 / 60;
+    } else if (this.fast > 6 && this.scale < 1 && now > this.holdUntil) {
+      this.scale = Math.min(1, this.scale / .85); this.apply(); this.fast = 0; this.lastUp = now;
+    }
+  },
+};
+
 // ── main loop ──
 let last = performance.now(), fpsAcc = 0, fpsN = 0;
 function loop(t) {
   requestAnimationFrame(loop);
   const dt = Math.min(.05, (t - last) / 1000 || 0); last = t;
+  autoQ.tick(dt, t);
   pollInput();
   if (app.state === 'race' && app.race) {
     if (pausePressed() && !app.race.resultsShown && !menu.overlayBlocking()) pause();

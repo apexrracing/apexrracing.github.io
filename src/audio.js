@@ -5,7 +5,6 @@ import { clamp } from './utils.js';
 let AC = null, master, busMusic, busSfx, busEngine, noiseBuf, comp;
 const vol = { master: .8, music: .45, sfx: .8, engine: .6 };
 
-export function audioReady() { return !!AC; }
 export function initAudio() {
   if (AC) { if (AC.state !== 'running') AC.resume(); return; }
   const Ctx = window.AudioContext || window.webkitAudioContext;

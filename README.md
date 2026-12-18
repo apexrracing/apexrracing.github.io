@@ -1,6 +1,6 @@
 # Apex Racing
 
-An arcade racer for the browser, built with three.js and Vite. It has 19 tracks: thirteen invented ones with bridges, jumps, big elevation changes and route splits, and, at the end of the list in gold, six Grand Prix circuits (Parco Veloce, Ardennes Ring, Ise Eight, Old Airfield, Riviera Streets, Eifel Forest), modelled on real circuits but renamed. You can race solo or two-player split-screen.
+An arcade racer for the browser, built with three.js and Vite. It has 19 tracks: thirteen invented ones with bridges, jumps, big elevation changes and route splits, and, at the end of the list in gold, six Grand Prix circuits (Parco Veloce, Ardennes Ring, Ise Eight, Old Airfield, Riviera Streets, Eifel Forest), modelled on real circuits but renamed.
 
 ## Play
 
@@ -25,7 +25,7 @@ npm run dev        # http://localhost:5173
 | Reset to track | R | Back |
 | Pause | Esc | Start |
 
-In split-screen (side by side), player 1 drives with WASD (Space drifts, Left Shift is nitro, E uses an item, F opens the map). Player 2 drives with the arrow keys (Right Shift drifts, Right Ctrl is nitro, Enter uses an item, M opens the map), or both players can use gamepads. Touch controls appear automatically on phones and tablets, with a 🗺 button for the map.
+Touch controls appear automatically on phones and tablets, with a 🗺 button for the map.
 
 On the main menu, the number keys 1–9 open the numbered entries directly.
 
@@ -38,9 +38,8 @@ The full map never pauses the race: your own car brakes to a stop while it is op
 - **Power-ups**: the item boxes hold missiles, shields, oil, turbos, jumps, repairs, and (with wear on) refuels and fresh tyres. What you get depends on what you need.
 - **Time Trial**, against your own ghost.
 - **Drift Attack**.
-- **Split Screen**, for two players.
 - **Career**: five cups. Each cup has its own stock team car (Rookie: Hot Hatch, Pro: GT Silver, Expert: Rally Legend, Elite: Muscle V8, Legend: Formula Z). The Legend Cup is ten races: five invented circuits, then the five Grand Prix circuits. You cannot swap or upgrade it for that cup, and nobody else in the field drives it.
-- **Daily Event**: one challenge per day (track, mode, weather, sometimes a lent car) with a goal. Reaching it pays credits and XP, and The car is fixed (everybody drives the same stock car). A 60-day rota starts on 15 Dec 2026 and then repeats; only the gold days (every fourth day) also give a skin, a car or tracks; finishing on consecutive days builds a streak of up to +50% credits. Events can be raced on tracks you have not unlocked yet (`src/events.js`).
+- **Daily Event**: one challenge per day (track, mode, sometimes a lent car) with a goal. Reaching it pays credits and XP, and The car is fixed (everybody drives the same stock car). A 60-day rota starts on 15 Dec 2026 and then repeats; only the gold days (every fourth day) also give a skin, a car or tracks; finishing on consecutive days builds a streak of up to +50% credits. Events can be raced on tracks you have not unlocked yet (`src/events.js`).
 - **Skins**: three per car (livery, pro kit with side skirts and wheels, elite with metallic flake and underglow), bought with credits in the Garage. They follow your body and stripe colours, other players see them online, and they never change how the car drives.
 - **Tyres and hull**: with wear on you choose soft, medium or hard tyres (keys 1-2-3 or the chips on the HUD); a stop fits your last pick. Tyres wear per kilometre (soft fastest). The hull scales with track length and slowly repairs itself while you drive clean.
 - **Online SKILL mode**: every car gets identical stats chosen by the host with sliders (50-100%: speed, acceleration, grip, aero, drift, toughness). Looks stay your own. Records do not count. Guests can click any lobby setting to send a suggestion to the host. The host can also switch on XL for Grand Prix tracks.
@@ -54,7 +53,7 @@ Races use at most 8 bots (BOT 1 … BOT 8).
 ## Progress
 
 - **Levels** (1–50): every race gives XP. The Apex One is free at level 30, and anyone already past level 30 gets it automatically. Each level pays credits, and some levels unlock cars, upgrade steps or the custom paint mixer. Click the **LV** chip at the top to see what every level unlocks and how much XP is left.
-- **World leaderboards**: every board is topped up to ten rows with computer rivals, always tagged **AI**. The server rejects lap times under 70% of each track's reference lap (`minLap` in `firestore.rules`, from `REF_LAP` in `src/fakeboard.js`). Your best lap on each track, from any mode, is posted to the world leaderboard. Drift Attack has its own board for the best single-lap score. In Time Trial your hull is repaired every lap, but your nitro is not refilled.
+- **World leaderboards**: only real players are listed, best ten first. The server rejects lap times under 70% of each track's reference lap (`minLap` in `firestore.rules`, from `REF_LAP` in `src/fakeboard.js`). Your best lap on each track, from any mode, is posted to the world leaderboard. Drift Attack has its own board for the best single-lap score. In Time Trial your hull is repaired every lap, but your nitro is not refilled.
 - **Wear** (Quick Race option and the cups from the Pro Cup up): a full tank lasts 3.5 laps on every track. Run dry and the engine dies: the car rolls to a stop, waits 2 seconds, then continues with a three-quarter tank. Tyres keep full grip down to 30% and then lose it. Driving through the pit boxes (in every mode) keeps you at the 80 km/h pit limit, repairs the hull and fills the tank, adds a quarter of nitro, and fits new tyres only if yours are below 40%.
 - **Google sign-in** (Settings) keeps levels, cars, upgrades, credits, records, ghosts and used codes on every device. Settings stay on each device.
 - **Codes**: Settings → Redeem code. Each code works once per account; Reset progress frees the codes again. Owner codes add an owner/normal-player switch in Settings that keeps the same account and name.

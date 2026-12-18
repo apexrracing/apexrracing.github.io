@@ -37,8 +37,6 @@ export function buildWorld(track, opts) {
   const { renderer, quality = 'high', weather = 'clear' } = opts;
   const th = THEMES[track.def.theme];
   const night = weather === 'night' || (weather === 'auto' && th.night) || th.night;
-  const rain = weather === 'rain' && !th.space;
-  const snow = (weather === 'snow' && !th.space) || (weather === 'auto' && track.def.theme === 'arctic');
   const Q = quality === 'high' ? 1 : quality === 'medium' ? .6 : .35;
   const rng = mulberry(hashStr(track.def.id));
   const noise = makeNoise(hashStr(track.def.id) + 7);
@@ -54,11 +52,10 @@ export function buildWorld(track, opts) {
   // ── sky ──
   let [skyTop, skyMid, skyBot] = th.sky.map(c => new T.Color(c));
   if (night && !th.night) { skyTop = new T.Color('#030716'); skyMid = new T.Color('#0f1838'); skyBot = new T.Color('#27325a'); }
-  if (rain) { const g = new T.Color('#5d6670'); skyTop.lerp(g, .75); skyMid.lerp(g, .7); skyBot.lerp(new T.Color('#8a9298'), .7); }
   const sunDir = new T.Vector3(.5, night ? .35 : .55, .3).normalize();
   const skyMat = new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: skyTop }, mid: { value: skyMid }, bot: { value: skyBot }, sun: { value: sunDir }, night: { value: night ? 1 : 0 }, clouds: { value: th.space ? 0 : rain ? .4 : 1 }, sunCol: { value: new T.Color(night ? 0xdfe6ff : th.sun) } },
+    uniforms: { top: { value: skyTop }, mid: { value: skyMid }, bot: { value: skyBot }, sun: { value: sunDir }, night: { value: night ? 1 : 0 }, clouds: { value: th.space ? 0 : 1 }, sunCol: { value: new T.Color(night ? 0xdfe6ff : th.sun) } },
     vertexShader: 'varying vec3 vP;void main(){vP=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}',
     fragmentShader: `uniform vec3 top,mid,bot,sun,sunCol;uniform float night,clouds;varying vec3 vP;
       float h(vec3 p){return fract(sin(dot(p,vec3(12.9898,78.233,45.164)))*43758.5453);}
@@ -73,13 +70,13 @@ export function buildWorld(track, opts) {
   });
   const sky = new T.Mesh(new T.SphereGeometry(4000, 32, 16), skyMat); sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
 
-  const fogCol = night ? new T.Color(th.night ? th.fog : 0x0d1430) : rain ? new T.Color(0x7d858c) : new T.Color(th.fog);
-  scene.fog = th.space ? new T.Fog(fogCol, 300, 2600) : new T.Fog(fogCol, night ? 120 : rain ? 90 : 220, night ? 900 : rain ? 700 : 1700);
+  const fogCol = night ? new T.Color(th.night ? th.fog : 0x0d1430) : new T.Color(th.fog);
+  scene.fog = th.space ? new T.Fog(fogCol, 300, 2600) : new T.Fog(fogCol, night ? 120 : 220, night ? 900 : 1700);
   scene.background = fogCol;
 
   // ── lights ──
-  const hemi = new T.HemisphereLight(th.hemi[0], th.hemi[1], th.space ? .4 : night ? .35 : rain ? .9 : 1.15); scene.add(hemi);
-  const sun = new T.DirectionalLight(th.space ? th.sun : night ? 0x9aa8ff : th.sun, th.space ? 1.7 : night ? .45 : rain ? 1.1 : 2.4);
+  const hemi = new T.HemisphereLight(th.hemi[0], th.hemi[1], th.space ? .4 : night ? .35 : 1.15); scene.add(hemi);
+  const sun = new T.DirectionalLight(th.space ? th.sun : night ? 0x9aa8ff : th.sun, th.space ? 1.7 : night ? .45 : 2.4);
   sun.position.copy(sunDir).multiplyScalar(150);
   sun.castShadow = quality !== 'low';
   const sm = quality === 'high' ? 2048 : 1024;
@@ -101,7 +98,7 @@ export function buildWorld(track, opts) {
       for (let i = 0; i < 6; i++) { x.fillStyle = 'rgba(0,0,0,.07)'; x.fillRect(w * (.25 + Math.random() * .5), Math.random() * h, 6, h * .3); }
     }
   });
-  const roadMat = new T.MeshStandardMaterial({ map: roadTex, roughness: rain || th.night ? .35 : .88, metalness: rain ? .25 : 0, envMapIntensity: rain ? 1.4 : .5 });
+  const roadMat = new T.MeshStandardMaterial({ map: roadTex, roughness: th.night ? .35 : .88, metalness: 0, envMapIntensity: .5 });
   const shoulderTex = tex(128, 128, (x, w, h) => speckle(x, w, h, hex(th.shoulder), .3, 3000, 2));
   const shoulderMat = new T.MeshStandardMaterial({ map: shoulderTex, roughness: .95 });
   const pitTex = tex(256, 256, (x, w, h) => {
@@ -743,22 +740,10 @@ export function buildWorld(track, opts) {
     inst(new T.CylinderGeometry(.5, .6, 1, 10), conc, more);
   }
 
-  // ── weather particles ──
-  let weatherFx = null;
-  if (rain || snow) {
-    const n = Math.round((rain ? 6000 : 4000) * Q);
-    const g = new T.BufferGeometry(), p = new Float32Array(n * 3);
-    for (let k = 0; k < n; k++) { p[k * 3] = (Math.random() - .5) * 120; p[k * 3 + 1] = Math.random() * 60; p[k * 3 + 2] = (Math.random() - .5) * 120; }
-    g.setAttribute('position', new T.BufferAttribute(p, 3));
-    const m = new T.PointsMaterial({ color: rain ? 0xaabbd0 : 0xffffff, size: rain ? .18 : .45, transparent: true, opacity: rain ? .6 : .9, depthWrite: false });
-    const pts = new T.Points(g, m); pts.frustumCulled = false; scene.add(pts);
-    weatherFx = { pts, n, rain };
-  }
-
   // ── public API ──
   const W0 = {
-    scene, sun, hemi, heightAt, night, rain, snow, lightMats, gantry,
-    gripMul: rain ? .88 : snow ? .94 : 1,
+    scene, sun, hemi, heightAt, night, lightMats, gantry,
+    gripMul: 1,
     setStartLights(n, green) {
       lightMats.forEach((m, k) => {
         if (green) { m.color.set(0x063010); m.emissive.set(0x1fff5a); }
@@ -773,17 +758,6 @@ export function buildWorld(track, opts) {
     update(t, dt, cam) {
       for (const f of anim) f(t, dt);
       sky.position.copy(cam.position);
-      if (weatherFx) {
-        const a = weatherFx.pts.geometry.attributes.position, arr = a.array, sp = weatherFx.rain ? 38 : 4;
-        for (let k = 0; k < weatherFx.n; k++) {
-          arr[k * 3 + 1] -= sp * dt; if (!weatherFx.rain) { arr[k * 3] += Math.sin(t + k) * dt * .8; }
-          if (arr[k * 3 + 1] < 0) arr[k * 3 + 1] += 60;
-        }
-        a.needsUpdate = true;
-        const px = weatherFx.pts.position;
-        // wrap particle box around camera
-        px.set(Math.round(cam.position.x / 120) * 120, cam.position.y - 25, Math.round(cam.position.z / 120) * 120);
-      }
     },
     dispose() {
       scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) { if (m.map) m.map.dispose(); m.dispose(); } } });

@@ -1,4 +1,4 @@
-// Unified input: keyboard (solo or 2-player split), gamepads and touch controls.
+// Unified input: keyboard, gamepads and touch controls.
 import { clamp } from './utils.js';
 
 const keys = Object.create(null);
@@ -12,20 +12,8 @@ const MAP_SOLO = {
   drift: ['Space', 'KeyK'], nitro: ['ShiftLeft', 'ShiftRight', 'KeyN', 'KeyL'], item: ['KeyE', 'ControlLeft', 'KeyJ'],
   camera: ['KeyC'], reset: ['KeyR'], look: ['KeyB'], map: ['KeyM'],
 };
-const MAP_P1 = {
-  up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'],
-  drift: ['Space'], nitro: ['ShiftLeft'], item: ['KeyE', 'KeyQ'], camera: ['KeyC'], reset: ['KeyR'], look: ['KeyX'], map: ['KeyF'],
-};
-const MAP_P2 = {
-  up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'],
-  drift: ['ShiftRight', 'Numpad0'], nitro: ['ControlRight', 'Slash', 'Numpad1'], item: ['Enter', 'Period', 'NumpadEnter', 'Numpad2'],
-  camera: ['Comma', 'Numpad5'], reset: ['Backspace', 'Numpad3'], look: ['Numpad4', 'Semicolon'], map: ['KeyM', 'Numpad6'],
-};
-
 export const KEY_HELP = {
   solo: 'W/↑ gas · S/↓ brake · A D/← → steer · SPACE drift · SHIFT nitro · E item · M map · C camera · B look back · R reset · ESC pause',
-  p1: 'P1: WASD drive · SPACE drift · L-SHIFT nitro · E item · F map · C camera · R reset',
-  p2: 'P2: ARROWS drive · R-SHIFT drift · R-CTRL nitro · ENTER item · M map · , camera · BACKSPACE reset',
   pad: 'Gamepad: RT gas · LT brake · stick steer · A drift · X/RB nitro · B/LB item · L3 map · Y camera · BACK reset',
 };
 
@@ -42,7 +30,6 @@ export function initInput() {
   addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
 }
 
-export const keyDown = code => !!keys[code];
 export const keyPressed = code => !!pressed[code];
 export function endFrame() { for (const k in pressed) delete pressed[k]; touchEdge.item = 0; touchEdge.map = 0; padEdgesCommit(); }
 export const touchMap = () => { touchEdge.map = 1; };
@@ -64,11 +51,10 @@ function padEdgesCommit() { padPrev.length = 0; for (const p of padNow) padPrev.
 const padEdge = (pi, bi) => padNow[pi] && padNow[pi].b[bi] > .5 && !(padPrev[pi] && padPrev[pi].b[bi] > .5);
 export function pollInput() { pollPads(); }
 export function anyPadPressed(bi) { return padNow.some((_, i) => padEdge(i, bi)); }
-export function padCount() { return padNow.length; }
 
-// Returns controls for player index p (0/1) given whether we're in split-screen.
-export function readControls(p, split) {
-  const map = split ? (p === 0 ? MAP_P1 : MAP_P2) : MAP_SOLO;
+// Returns the local player's controls (p is 0, or -1 for a car nobody here drives).
+export function readControls(p) {
+  const map = MAP_SOLO;
   const c = { steer: 0, throttle: 0, brake: 0, drift: 0, nitro: 0, item: 0, camera: 0, reset: 0, look: 0, map: 0 };
   c.throttle = any(map.up, keys) ? 1 : 0;
   c.brake = any(map.down, keys) ? 1 : 0;
@@ -81,14 +67,10 @@ export function readControls(p, split) {
   c.reset = any(map.reset, pressed) ? 1 : 0;
   c.map = any(map.map, pressed) ? 1 : 0;
   c.analog = false;
-  // gamepads: solo → every pad drives P1; split → pad k drives player k (single pad → P2)
+  // gamepads: every pad drives the player
   const pads = padNow;
-  let idx = [];
-  if (!split) idx = pads.map((_, i) => i);
-  else if (pads.length >= 2) idx = [p];
-  else if (pads.length === 1 && p === 1) idx = [0];
-  for (const i of idx) {
-    const g = pads[i]; if (!g) continue;
+  for (let i = 0; i < pads.length; i++) {
+    const g = pads[i];
     const b = g.b;
     if (Math.abs(g.ax) > 0) { c.steer = clamp(g.ax * Math.abs(g.ax) * .35 + g.ax * .65, -1, 1); c.analog = true; }
     if (b[14] > .5) c.steer = -1; if (b[15] > .5) c.steer = 1;
@@ -102,7 +84,7 @@ export function readControls(p, split) {
     if (padEdge(i, 10)) c.map = 1;
     if (b[11] > .5) c.look = 1;
   }
-  if (p === 0 && !split) {
+  if (p === 0) {
     if (touch.steer) { c.steer = touch.steer; c.analog = true; }
     c.throttle = Math.max(c.throttle, touch.gas); c.brake = Math.max(c.brake, touch.brake);
     c.drift = Math.max(c.drift, touch.drift); c.nitro = Math.max(c.nitro, touch.nitro);

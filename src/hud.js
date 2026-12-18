@@ -1,7 +1,7 @@
 // In-race HUD (one per local player viewport).
 import { drawTrack, fitTrack, legendHtml, carArrow } from './mapdraw.js';
 import { ITEMS, PHYS, COMPOUNDS } from './config.js';
-import { clamp, fmtTime, ordinal, fmtNum } from './utils.js';
+import { clamp, fmtTime, fmtNum } from './utils.js';
 
 const ARC = 251.3; // length of the speedo arc path
 
@@ -9,7 +9,7 @@ export class HUD {
   constructor(parent, race, car, opts) {
     this.race = race; this.car = car; this.o = opts;
     const el = this.el = document.createElement('div');
-    el.className = 'hud' + (opts.split ? ' split' : '');
+    el.className = 'hud';
     el.innerHTML = `
       <div class="h-vignette"></div><div class="h-lines"></div><div class="h-flash"></div><div class="h-dmg"></div>
       <div class="h-tl">
@@ -84,12 +84,16 @@ export class HUD {
     if (opts.mode === 'f1') { // no nitro and no drift in F1 mode
       this.e.nitroBox.style.display = this.e.dNi.style.display = this.e.drift.style.display = 'none';
     }
-    if (opts.mode === 'trial' || opts.mode === 'drift' || opts.mode === 'tutorial' || opts.split) this.e.board.style.display = 'none';
+    if (opts.mode === 'trial' || opts.mode === 'drift' || opts.mode === 'tutorial') this.e.board.style.display = 'none';
     this.cache = {}; this.flashV = 0; this.bannerT = 0; this.tick = 0;
     this.buildMap();
   }
 
   set(k, el, html) { if (this.cache[k] !== html) { this.cache[k] = html; el.innerHTML = html; } }
+  // per-frame values: only touch the DOM when the shown value really changes
+  txt(k, el, v) { if (this.cache[k] !== v) { this.cache[k] = v; el.textContent = v; } }
+  sty(k, el, prop, v) { if (this.cache[k] !== v) { this.cache[k] = v; el.style[prop] = v; } }
+  cls(k, el, name, on) { on = !!on; if (this.cache[k] !== on) { this.cache[k] = on; el.classList.toggle(name, on); } }
 
   // circular heading-up radar: pre-rendered track image, rotated around the player each frame
   buildMap() {
@@ -126,34 +130,35 @@ export class HUD {
     this.tick++;
     // banner timer
     if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) e.banner.classList.remove('on'); }
-    this.flashV = Math.max(0, this.flashV - dt * 2); e.flash.style.opacity = this.flashV.toFixed(2);
-    e.dmg.style.opacity = (c.hp < 30 ? (1 - c.hp / 30) * .7 * (.7 + .3 * Math.sin(performance.now() / 150)) : 0).toFixed(2);
+    this.flashV = Math.max(0, this.flashV - dt * 2); this.sty('fo', e.flash, 'opacity', this.flashV.toFixed(2));
+    this.sty('dmo', e.dmg, 'opacity', (c.hp < 30 ? (1 - c.hp / 30) * .7 * (.7 + .3 * Math.sin(performance.now() / 150)) : 0).toFixed(2));
 
     // speed
     const kmh = c.sp * 3.6, shown = this.o.units === 'mph' ? kmh * .6214 : kmh;
-    e.spd.textContent = Math.round(shown);
+    const sR = Math.round(shown); this.txt('spd', e.spd, sR);
     const f = clamp(kmh / 320, 0, 1);
-    e.fl.style.strokeDashoffset = (ARC * (1 - f)).toFixed(1);
-    e.fl.style.stroke = c.nitroOn || c.boostT > 0 ? '#3fd1ff' : `hsl(${130 - 130 * f},90%,55%)`;
-    const eng = r.engineOf(c); e.gear.textContent = c.sp < .5 && c.ctl.brake > .2 && c.vf < .1 ? 'R' : (eng ? eng.gear : '-');
-    e.nitro.style.width = (c.nitro * 100).toFixed(1) + '%';
-    e.nitroBox.classList.toggle('on', c.nitroOn); e.nitroBox.classList.toggle('full', c.nitro > .99);
+    this.sty('fld', e.fl, 'strokeDashoffset', (ARC * (1 - f)).toFixed(1));
+    this.sty('fls', e.fl, 'stroke', c.nitroOn || c.boostT > 0 ? '#3fd1ff' : `hsl(${Math.round(130 - 130 * f)},90%,55%)`);
+    const eng = r.engineOf(c), gear = String(c.sp < .5 && c.ctl.brake > .2 && c.vf < .1 ? 'R' : (eng ? eng.gear : '-'));
+    this.txt('gear', e.gear, gear);
+    const niW = (c.nitro * 100).toFixed(1) + '%'; this.sty('niw', e.nitro, 'width', niW);
+    this.cls('nion', e.nitroBox, 'on', c.nitroOn); this.cls('nifull', e.nitroBox, 'full', c.nitro > .99);
     // compact touch dashboard (only visible with on-screen controls)
-    const sR = Math.round(shown); if (this.cache.dsp !== sR) { this.cache.dsp = sR; e.dSp.textContent = sR; }
-    e.dGear.textContent = e.gear.textContent;
-    e.dNiI.style.width = e.nitro.style.width; e.dNi.classList.toggle('on', c.nitroOn); e.dNi.classList.toggle('full', c.nitro > .99);
+    this.txt('dsp', e.dSp, sR); this.txt('dgear', e.dGear, gear);
+    this.sty('dniw', e.dNiI, 'width', niW); this.cls('dnion', e.dNi, 'on', c.nitroOn); this.cls('dnifull', e.dNi, 'full', c.nitro > .99);
     // drift pips
-    e.drift.classList.toggle('on', c.drifting);
-    e.driftPips.forEach((p, k) => p.className = c.drifting && c.driftLevel > k ? 'l' + (k + 1) : '');
+    this.cls('drift', e.drift, 'on', c.drifting);
+    const pipL = c.drifting ? c.driftLevel : 0;
+    if (this.cache.pips !== pipL) { this.cache.pips = pipL; e.driftPips.forEach((p, k) => p.className = pipL > k ? 'l' + (k + 1) : ''); }
     // drift score (drift mode)
     if (r.mode === 'drift') {
       const ds = r.drift[c.player] || {};
-      e.driftTxt.textContent = c.drifting ? `+${fmtNum(ds.cur || 0)}  ×${(ds.combo || 1).toFixed(1)}` : '';
-    } else e.driftTxt.textContent = c.drifting && c.driftLevel ? ['', 'BLUE', 'ORANGE', 'PURPLE'][c.driftLevel] + ' SPARKS' : '';
+      this.txt('dtx', e.driftTxt, c.drifting ? `+${fmtNum(ds.cur || 0)}  ×${(ds.combo || 1).toFixed(1)}` : '');
+    } else this.txt('dtx', e.driftTxt, c.drifting && c.driftLevel ? ['', 'BLUE', 'ORANGE', 'PURPLE'][c.driftLevel] + ' SPARKS' : '');
     // speed lines & vignette
     const boosting = c.nitroOn || c.boostT > 0;
-    e.lines.style.opacity = clamp((kmh - 180) / 140 + (boosting ? .5 : 0) + (c.drafting ? .25 : 0), 0, 1).toFixed(2);
-    e.vig.classList.toggle('boost', boosting);
+    this.sty('lno', e.lines, 'opacity', clamp((kmh - 180) / 140 + (boosting ? .5 : 0) + (c.drafting ? .25 : 0), 0, 1).toFixed(2));
+    this.cls('vig', e.vig, 'boost', boosting);
 
     {
       const T = r.track, done = ((c.li + c.lt) * T.step) % T.L, left = c.finished || r.mode === 'tutorial' ? null : (T.L - done) / 1000;
@@ -196,8 +201,8 @@ export class HUD {
     }
     // vitals
     const vit = (el, v, key) => {
-      el.style.setProperty('--v', clamp(v, 0, 100).toFixed(0) + '%'); el.classList.toggle('low', v < 25);
-      const s = Math.round(v); if (this.cache[key] !== s) { this.cache[key] = s; el.lastElementChild.textContent = s; }
+      const s = Math.round(clamp(v, 0, 100)); if (this.cache[key] === s) return; this.cache[key] = s;
+      el.style.setProperty('--v', s + '%'); el.classList.toggle('low', v < 25); el.lastElementChild.textContent = Math.round(v);
     };
     const dg = (el, v, key) => {
       const s = clamp(Math.round(v), 0, 100); if (this.cache['d' + key] === s) return; this.cache['d' + key] = s;
@@ -285,8 +290,8 @@ export class HUD {
     this.e.big.classList.toggle('on', open);
     if (open) {
       this.bigKey = null;
-      const r = this.race, c = this.car;
-      this.e.bigHint.textContent = (r.split ? (c.player === 0 ? 'F' : 'M') : this.race.app.touch ? 'tap 🗺' : 'M') + ' to close';
+      const r = this.race;
+      this.e.bigHint.textContent = (this.race.app.touch ? 'tap 🗺' : 'M') + ' to close';
       if (!this.e.bigLeg.innerHTML) this.e.bigLeg.innerHTML = legendHtml(r.track, { cars: true });
       this.drawBigMap();
     }

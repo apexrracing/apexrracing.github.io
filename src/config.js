@@ -254,7 +254,6 @@ export const ACHIEVEMENTS = [
   { id: 'ghostbuster', n: 'Ghostbuster', d: 'Beat your own ghost in Time Trial' },
   { id: 'collector', n: 'Collector', d: 'Own every car' },
   { id: 'insane_win', n: 'Certified Insane', d: 'Win a race on Insane difficulty' },
-  { id: 'split', n: 'Couch Rivals', d: 'Finish a split-screen race' },
 ];
 
 // round achievement badges: every achievement unlocks one (plus two for high levels).

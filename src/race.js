@@ -1,30 +1,7 @@
 // A race session: builds the world, spawns cars, runs the simulation, drives
 // cameras, HUDs, audio and produces results.
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-
-// final "look" pass (high quality): gentle S-curve and saturation, cool shadows / warm highlights,
-// a soft vignette and a light chromatic fringe at the screen edges while boosting
-const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, boost: { value: 0 }, night: { value: 0 }, time: { value: 0 } },
-  vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `uniform sampler2D tDiffuse;uniform float boost,night,time;varying vec2 vUv;
-    void main(){vec2 d=vUv-.5;float r=length(d);
-      vec2 off=d*r*.022*boost;
-      vec3 c=vec3(texture2D(tDiffuse,vUv-off).r,texture2D(tDiffuse,vUv).g,texture2D(tDiffuse,vUv+off).b);
-      c=mix(c,c*c*(3.-2.*c),.28);
-      float l=dot(c,vec3(.2126,.7152,.0722));
-      c=mix(vec3(l),c,1.1+.06*(1.-night));
-      c+=mix(vec3(-.012,-.002,.02),vec3(.025,.012,-.015),smoothstep(.15,.85,l));
-      c*=1.-smoothstep(.42,.95,r)*(.32+.12*night);
-      c+=(fract(sin(dot(vUv*vec2(913.,577.)+time,vec2(12.9898,78.233)))*43758.5453)-.5)*.018;
-      gl_FragColor=vec4(clamp(c,0.,1.),1.);}`,
-};
-import { CARS, TRACKS, THEMES, DIFFICULTY, BOT_COLORS, PHYS, MAX_BOTS, botName, fuelRangeFor, trackDef, trackKey, HULL_REF_L, COMPOUNDS, SKILL_CAR, SKILL_ID } from './config.js';
+import { CARS, TRACKS, THEMES, DIFFICULTY, BOT_COLORS, PHYS, MAX_BOTS, botName, fuelRangeFor, trackDef, trackKey, HULL_REF_L, SKILL_CAR, SKILL_ID } from './config.js';
 const SKILL_DEF = CARS.find(c => c.id === SKILL_CAR);
 import { buildTrack } from './track.js';
 import { buildWorld } from './world.js';
@@ -93,7 +70,6 @@ export class Race {
   constructor(cfg, app) {
     this.cfg = cfg; this.app = app; this.mode = cfg.mode;
     this.renderer = app.renderer;
-    this.split = cfg.players.length > 1;
     this.diff = DIFFICULTY[cfg.diff ?? 1];
     this.laps = cfg.mode === 'trial' ? Infinity : cfg.mode === 'tutorial' ? 1 : cfg.laps;
     this.wear = !!cfg.wear && cfg.mode !== 'trial' && cfg.mode !== 'drift' && cfg.mode !== 'tutorial';
@@ -123,7 +99,7 @@ export class Race {
     this.cars = []; this.humans = [];
     const nBots = cfg.mode === 'trial' || cfg.mode === 'drift' || cfg.mode === 'tutorial' ? 0 : clamp(cfg.bots | 0, 0, MAX_BOTS);
     const total = nBots + cfg.players.length;
-    const humanSlots = this.split ? [Math.max(0, total - 2), Math.max(1, total - 1)] : [Math.min(nBots, cfg.cup ? Math.max(0, total - 3) : Math.min(5, nBots))];
+    const humanSlots = [Math.min(nBots, cfg.cup ? Math.max(0, total - 3) : Math.min(5, nBots))];
     const botPool = CARS.map((_, i) => i).filter(i => !cfg.players.some(p => CARS[i].id === p.carId));
     for (let i = botPool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [botPool[i], botPool[j]] = [botPool[j], botPool[i]]; }
     let bot = 0;
@@ -148,7 +124,7 @@ export class Race {
         bot++;
       }
       const g = this.track.grid[k] || this.track.grid[this.track.grid.length - 1];
-      car.place(this.track, g.i, this.split || nBots ? g.lat : 0);
+      car.place(this.track, g.i, nBots ? g.lat : 0);
       car.gridSlot = k;
       this.hookEvents(car);
       this.scene.add(car.mesh);
@@ -162,25 +138,15 @@ export class Race {
     if (this.mode === 'trial') this.setupGhost();
     // cameras, HUD, audio
     this.views = this.humans.map((car, i) => {
-      const cam = new ChaseCam(); cam.mode = settings.camera || 0; cam.extraFov = this.split ? 12 : 0;
-      const hud = new HUD(this.app.hudRoot, this, car, { split: this.split, units: settings.units, wear: this.wear, items: !!this.items, mode: this.mode });
-      const sh = car.def.shape, eng = new EngineSound(this.split ? (i === 0 ? -.35 : .35) : 0, car.def.id === 'volt' ? 'electric' : sh === 'monster' || ['muscle', 'baja'].includes(car.def.id) ? 'big' : ['hatch', 'bug', 'retro', 'rally', 'kaze'].includes(car.def.id) ? 'four' : ['formula', 'hyper', 'proto', 'apex'].includes(car.def.id) ? 'scream' : 'v8');
+      const cam = new ChaseCam(); cam.mode = settings.camera || 0;
+      const hud = new HUD(this.app.hudRoot, this, car, { units: settings.units, wear: this.wear, items: !!this.items, mode: this.mode });
+      const sh = car.def.shape, eng = new EngineSound(0, car.def.id === 'volt' ? 'electric' : sh === 'monster' || ['muscle', 'baja'].includes(car.def.id) ? 'big' : ['hatch', 'bug', 'retro', 'rally', 'kaze'].includes(car.def.id) ? 'four' : ['formula', 'hyper', 'proto', 'apex'].includes(car.def.id) ? 'scream' : 'v8');
       return { car, cam, hud, eng, intro: 0, lookBack: false };
     });
     // headlights for night races
     if (this.world.night) for (const v of this.views) {
       const sl = new T.SpotLight(0xfff2d0, 60, 90, .55, .5, 1.4); sl.position.set(0, 1.2, 1.5); sl.target.position.set(0, 0, 25);
       v.car.mesh.add(sl, sl.target);
-    }
-    // post-processing (single view, high quality)
-    this.composer = null;
-    if (!this.split && settings.quality === 'high') {
-      const c = new EffectComposer(this.renderer);
-      c.addPass(new RenderPass(this.scene, this.views[0].cam.cam));
-      this.bloom = new UnrealBloomPass(new T.Vector2(512, 512), this.world.night ? (this.track.def.theme === 'moon' ? .5 : .8) : .16, this.world.night ? .55 : .35, this.world.night ? (this.track.def.theme === 'moon' ? .95 : .65) : 1.15);
-      c.addPass(this.bloom); c.addPass(new OutputPass());
-      this.grade = new ShaderPass(GradeShader); this.grade.uniforms.night.value = this.world.night ? 1 : 0; c.addPass(this.grade);
-      this.composer = c;
     }
     this.resize();
     // music
@@ -447,7 +413,7 @@ export class Race {
       }
       // launch control: rev in the last moment for a perfect start
       for (const h of this.humans) {
-        const ctl = readControls(h.player, this.split);
+        const ctl = readControls(h.player);
         h.ctl.throttle = ctl.throttle;
         if (ctl.throttle > .5) { if (h.launchHold == null) h.launchHold = this.cd; } else h.launchHold = null;
       }
@@ -457,9 +423,9 @@ export class Race {
     // inputs
     for (const v of this.views) {
       const c = v.car;
-      let ctl = this.inputBlocked ? { steer: 0, throttle: 0, brake: 0, drift: 0, nitro: 0, item: 0, camera: 0, reset: 0, look: 0, map: 0 } : readControls(c.player, this.split);
+      let ctl = this.inputBlocked ? { steer: 0, throttle: 0, brake: 0, drift: 0, nitro: 0, item: 0, camera: 0, reset: 0, look: 0, map: 0 } : readControls(c.player);
       if (ctl.map) this.toggleMap(v);
-      if (!this.split && this.wear && !this.inputBlocked) ['Digit1', 'Digit2', 'Digit3'].forEach((k, n) => { if (keyPressed(k)) c.nextCompound = 'SMH'[n]; });
+      if (this.wear && !this.inputBlocked) ['Digit1', 'Digit2', 'Digit3'].forEach((k, n) => { if (keyPressed(k)) c.nextCompound = 'SMH'[n]; });
       v.lookBack = !!ctl.look; v.ctl = ctl;
       if (ctl.camera) v.cam.mode = (v.cam.mode + 1) % 3;
       if (!this.started) { c.ctl.steer = ctl.steer; c.ctl.analog = ctl.analog; continue; }
@@ -784,7 +750,7 @@ export class Race {
       rows.push({ pos: k + 1, name: c.name, car: c.def.id, color: c.color, player: c.player, human: !!c.isHuman, time, best: c.best, gap: time != null ? time - leaderT : null, eliminated: !!c.eliminated, dmg: c.dmgTaken, lastAfterLap1: c.lastAfterLap1, airMax: c.airMax });
     });
     return {
-      mode: this.mode, track: this.cfg.track, laps: this.laps, diff: this.cfg.diff, rows, split: this.split, online: this.online,
+      mode: this.mode, track: this.cfg.track, laps: this.laps, diff: this.cfg.diff, rows, online: this.online,
       drift: this.mode === 'drift' ? Object.fromEntries(Object.entries(this.drift).map(([k, v]) => [k, Math.round(v.total)])) : null,
       driftLap: this.mode === 'drift' ? Object.fromEntries(Object.entries(this.drift).map(([k, v]) => [k, Math.round(v.bestLap || 0)])) : null,
       newRecord: !!this.newRecord, skill: !!this.cfg.skill, trackKey: this.trackKey(), statDelta: this.statDelta, distance: this.humans[0] ? this.humans[0].prog : 0,
@@ -793,29 +759,14 @@ export class Race {
 
   resize() {
     const w = innerWidth, h = innerHeight;
-    const hw = Math.floor(w / 2), rects = this.split ? [{ x: 0, y: 0, w: hw, h }, { x: hw, y: 0, w: w - hw, h }] : [{ x: 0, y: 0, w, h }];
-    this.views.forEach((v, i) => { const r = rects[i]; v.rect = r; v.cam.cam.aspect = r.w / r.h; v.cam.cam.updateProjectionMatrix(); v.hud.layout(r); });
-    if (this.composer) { this.composer.setSize(w, h); this.composer.setPixelRatio(this.renderer.getPixelRatio()); }
+    this.views.forEach(v => { const r = { x: 0, y: 0, w, h }; v.rect = r; v.cam.cam.aspect = r.w / r.h; v.cam.cam.updateProjectionMatrix(); v.hud.layout(r); });
     this.fx.setViewHeight(h);
   }
 
   render() {
     const R = this.renderer;
-    if (this.composer && !this.split) {
-      if (this.grade) {
-        const c = this.views[0].car, u = this.grade.uniforms, want = c.nitroOn || c.boostT > 0 ? 1 : 0;
-        u.boost.value += (want - u.boost.value) * .08; u.time.value = (u.time.value + .013) % 10;
-      }
-      this.composer.render(); return;
-    }
-    const h = innerHeight;
-    R.setScissorTest(this.split);
-    for (const v of this.views) {
-      const r = v.rect;
-      R.setViewport(r.x, h - r.y - r.h, r.w, r.h); R.setScissor(r.x, h - r.y - r.h, r.w, r.h);
-      R.render(this.scene, v.cam.cam);
-    }
-    R.setScissorTest(false); R.setViewport(0, 0, innerWidth, innerHeight);
+    R.shadowMap.autoUpdate = true; // the menu showroom turns it off
+    R.render(this.scene, this.views[0].cam.cam);
   }
 
   setPaused(p) { this.paused = p; for (const v of this.views) if (p) v.eng.silence(); }
@@ -825,6 +776,5 @@ export class Race {
     for (const v of this.views) { v.eng.dispose(); v.hud.dispose(); }
     music.stop();
     this.world.dispose();
-    if (this.composer) this.composer.dispose?.();
   }
 }

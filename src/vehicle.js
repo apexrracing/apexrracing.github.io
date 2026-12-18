@@ -1,6 +1,6 @@
 // Arcade vehicle physics + per-car race state and mesh syncing.
 import { PHYS, COMPOUNDS, HULL_REPAIR_PER_KM, HULL_REPAIR_AFTER } from './config.js';
-import { clamp, wrapAngle, rnd } from './utils.js';
+import { clamp, wrapAngle } from './utils.js';
 import { buildCar } from './carModels.js';
 
 const G = PHYS.G;

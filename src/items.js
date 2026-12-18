@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ITEMS, PHYS } from './config.js';
-import { rnd, clamp, wrapAngle } from './utils.js';
+import { rnd, clamp } from './utils.js';
 import { sfx } from './audio.js';
 
 const T = THREE;

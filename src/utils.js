@@ -3,7 +3,6 @@ export const lerp = (a, b, t) => a + (b - a) * t;
 export const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
 export const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 export const rnd = Math.random;
-export const rand = (a, b) => a + Math.random() * (b - a);
 export const $ = id => document.getElementById(id);
 export const damp = (a, b, k, dt) => b + (a - b) * Math.exp(-k * dt);
 
