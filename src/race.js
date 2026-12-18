@@ -206,9 +206,12 @@ export class Race {
           if (!c || !c.remote) continue;
           if (c.netId !== peerId && !(c.netId.startsWith('bot') && peerId === net.hostId)) continue; // only the owner may move a car
           // the same snapshot can arrive twice (direct and relayed by the host) or late: keep the newest
-          let late = 0;
+          let late = 0, w = 0;
           if (ts) {
             if (c.netTs && ts <= c.netTs) continue;
+            // turn rate from the previous snapshot, so the guess between updates follows the bend
+            const gap = c.netTs ? (ts - c.netTs) / 1000 : 0;
+            if (gap > 0 && gap < .5 && c.net) w = clamp(wrapAngle(s[4] - c.net.s[4]) / gap, -4, 4);
             c.netTs = ts;
             // how much later than usual this one arrived (sender clock vs ours, minus the best seen):
             // a Wi-Fi hiccup makes packets late, and we extrapolate them further to make up for it
@@ -216,7 +219,7 @@ export class Race {
             c.netMin = c.netMin == null ? lat : Math.min(lat, c.netMin + .02);
             late = Math.min(400, lat - c.netMin);
           }
-          c.net = { s, t: now, late };
+          c.net = { s, t: now, late, w };
         }
       },
       event: (d, peerId) => {
@@ -259,7 +262,19 @@ export class Race {
     this.net.sendState({ r: this.cfg.raceId, ts: Date.now(), c: list });
   }
 
-  // dead-reckon from the last snapshot and ease towards it
+  // a snapshot's position extrapolated to now (perf-clock `now`), following its turn rate
+  predictRemote(n, now) {
+    const s = n.s, age = Math.min(.4, (now - n.t) / 1000 + (n.late || 0) / 1000), w = s[9] & 4 ? 0 : n.w || 0;
+    let x = s[1], z = s[3];
+    if (Math.abs(w) > .02) {
+      const steps = Math.max(1, Math.ceil(age * 60)), st = age / steps, cs = Math.cos(w * st), sn = Math.sin(w * st);
+      let vx = s[5], vz = s[7];
+      for (let k = 0; k < steps; k++) { x += vx * st; z += vz * st; const nx = vx * cs + vz * sn; vz = -vx * sn + vz * cs; vx = nx; }
+    } else { x += s[5] * age; z += s[7] * age; }
+    return { x, y: s[2] + (s[9] & 4 ? s[6] * age : 0), z, h: s[4] + w * age };
+  }
+
+  // dead-reckon from the last snapshot, fading out corrections
   applyRemote(c, dt, now) {
     const n = c.net;
     if (!n) return;
@@ -270,10 +285,20 @@ export class Race {
     const hidden = stale > 6;
     if (hidden !== !!c.netHidden) { c.netHidden = hidden; c.mesh.visible = !hidden; }
     if (hidden) return;
-    const age = Math.min(.4, stale + (n.late || 0) / 1000);
-    const tx = s[1] + s[5] * age, ty = s[2] + (s[9] & 4 ? s[6] * age : 0), tz = s[3] + s[7] * age;
-    if (!c.netInit || Math.hypot(tx - c.x, tz - c.z) > 12) { c.x = tx; c.y = ty; c.z = tz; c.h = s[4]; c.netInit = true; }
-    else { const k = 1 - Math.exp(-dt * 14); c.x += (tx - c.x) * k; c.y += (ty - c.y) * k; c.z += (tz - c.z) * k; c.h += wrapAngle(s[4] - c.h) * k; }
+    // where the car is now: a snapshot moved on by the time since it was sent (sender clock), turning at
+    // the rate it was turning so corners are followed, not cut. When a new snapshot arrives the jump
+    // between the old and new guess is kept as an offset that fades out: the car never trails its
+    // target (easing the position itself drew every rival ~3.5 m behind at speed).
+    const t = this.predictRemote(n, now);
+    if (!c.netInit) { c.netInit = true; c.netPrev = n; c.nox = c.noy = c.noz = c.noh = 0; }
+    else if (n !== c.netPrev) {
+      const p = this.predictRemote(c.netPrev, now);
+      c.nox += p.x - t.x; c.noy += p.y - t.y; c.noz += p.z - t.z; c.noh += wrapAngle(p.h - t.h);
+      c.netPrev = n;
+      if (Math.hypot(c.nox, c.noz) > 12) c.nox = c.noy = c.noz = c.noh = 0; // too far off (a reset): jump there
+    }
+    const d = Math.exp(-dt * 10); c.nox *= d; c.noy *= d; c.noz *= d; c.noh *= d;
+    c.x = t.x + c.nox; c.y = t.y + c.noy; c.z = t.z + c.noz; c.h = t.h + c.noh;
     c.vx = s[5]; c.vy = s[6]; c.vz = s[7]; c.sp = Math.hypot(c.vx, c.vz);
     c.vf = c.vx * Math.sin(c.h) + c.vz * Math.cos(c.h); c.vl = -c.vx * Math.cos(c.h) + c.vz * Math.sin(c.h);
     c.steer = s[8];

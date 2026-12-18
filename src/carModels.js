@@ -486,8 +486,41 @@ export function buildCar(d, col, st, opts = {}) {
   sh.position.y = .06; sh.renderOrder = -1; root.add(sh);
 
   const sk = skin && skin.car === d.id ? applySkin(root, body, d, { paint, stripe, dark, head, Wd, Ln }, skin) : {};
+  if (!opts.noMerge) mergeBody(body); // noMerge: for comparing against the unmerged parts
   root.userData = { glow: sk.glow || null, rimAccent: skin && skin.wheel === 'accent' && skin.car === d.id ? rimMat : null, skinId: skin ? skin.id : null, body, wheels, steer, paint, stripe, tail, head, extra, wheelR: wr, lift, flaps: [], aero: extra.aero || null, len: Ln, wd: Wd, height: monster ? 2.8 : 1.5, exhaustZ: -Ln / 2 - .1, exhaustY: monster ? .9 + lift : .32 };
   return root;
+}
+
+// A car is built from 50–70 small parts but only uses a dozen or so materials. The fixed parts on the
+// body never move on their own, so glue every group that shares a material (and shadow setting) into a
+// single mesh: one draw call each instead of one per part. Wheels, the active wing and anything with
+// children are left alone because they move.
+const _m = new T.Matrix4();
+function mergeBody(body) {
+  body.updateMatrix();
+  const groups = new Map();
+  for (const o of body.children) {
+    if (!o.isMesh || o.children.length || o.renderOrder) continue;
+    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    g.clearGroups(); g.morphAttributes = {};
+    o.updateMatrix(); g.applyMatrix4(o.matrix);
+    if (_m.copy(o.matrix).determinant() < 0) { // mirrored part: restore the triangle winding
+      for (const a of Object.values(g.attributes)) { const s = a.itemSize, arr = a.array; for (let i = 0; i < a.count; i += 3) for (let k = 0; k < s; k++) { const t = arr[(i + 1) * s + k]; arr[(i + 1) * s + k] = arr[(i + 2) * s + k]; arr[(i + 2) * s + k] = t; } }
+    }
+    const key = o.material.uuid + (o.castShadow ? 's' : '') + (g.attributes.uv ? 'u' : '');
+    if (!groups.has(key)) groups.set(key, { mat: o.material, cast: o.castShadow, parts: [], src: [] });
+    const e = groups.get(key); e.parts.push(g); e.src.push(o);
+  }
+  for (const e of groups.values()) {
+    if (e.src.length < 2) { for (const g of e.parts) g.dispose(); continue; } // a lone part gains nothing
+    const merged = mergeGeometries(e.parts);
+    for (const g of e.parts) g.dispose();
+    if (!merged) continue;
+    for (const o of e.src) { body.remove(o); if (o.geometry !== SPHERE && o.geometry !== BOX && !o.geometry.userData.keep) o.geometry.dispose(); }
+    const m = new T.Mesh(merged, e.mat); m.castShadow = e.cast; body.add(m);
+  }
 }
 
 export function repaint(car, col, st) {
