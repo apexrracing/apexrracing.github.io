@@ -1067,3 +1067,15 @@ img.bdg.big { width: 44px; height: 44px; flex: none; }
 .mt-rmap { width: 58px; height: 32px; background: transparent; }
 .mt-gear { width: 34px; height: 34px; }
 .mgrid .mt-row:hover .mt-gear, .mgrid .mt-row.sel .mt-gear { transform: rotate(60deg); }
+
+/* win streak / near miss on the results screen */
+.res .streak { margin: 10px auto 0; max-width: 460px; padding: 10px 16px; border-radius: 12px; text-align: center; display: flex; flex-direction: column; gap: 2px; }
+.res .streak b { font: 800 20px var(--disp); letter-spacing: .04em; }
+.res .streak span { font-size: 13px; opacity: .85; }
+.res .streak.on { background: linear-gradient(90deg, #ff7a1a, #ff3d2e); color: #fff; box-shadow: 0 6px 24px rgba(255, 80, 30, .35); }
+.res .streak.risk { background: #2a1408; color: #ffb36b; border: 2px solid #ff7a1a; animation: streakPulse 1s ease-in-out infinite; }
+.res .streak.lost { background: rgba(0, 0, 0, .25); color: #ccc; }
+.res .soclose { margin: 8px auto 0; text-align: center; font: 800 17px var(--disp); color: #e0560f; letter-spacing: .03em; }
+.btn.pulse { animation: streakPulse 1s ease-in-out infinite; }
+@keyframes streakPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+.mt-streak { background: #ff5a1f !important; color: #fff !important; }

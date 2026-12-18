@@ -293,7 +293,7 @@ export class Menu {
     const tiles = [
       tile('go:career', 'CAREER', 'career', 'mt-career', pic(cupCar, 'big', { c: CARS.find(c => c.id === cupCar).c, s: CARS.find(c => c.id === cupCar).s }), `<div class="mt-prog"><span>${inCup ? inCup.n.toUpperCase() + ' · IN PROGRESS' : `${won} / ${CUPS.length} CUPS`}</span><i><u style="width:${won / CUPS.length * 100}%"></u></i></div>`),
       tile('go:events', 'DAILY EVENT', '', 'mt-event', '', `<canvas class="mt-map" width="400" height="220"></canvas><div class="mt-ev"><small>${evDone ? '✔ DONE TODAY' : 'TODAY'}${ev.gold ? ' · <em>GOLD</em>' : ''}</small><span>${ev.n}</span></div><div class="mt-cd" data-evcd>${this.evCountdown()}</div>`),
-      tile('go:quick:quick', 'QUICK RACE', 'quick', 'mt-sq', pic(mine)),
+      tile('go:quick:quick', 'QUICK RACE', 'quick', 'mt-sq', pic(mine) + (P.winStreak && (P.winStreak.n >= 2 || P.winStreak.save) ? `<small class="mt-tag mt-streak">🔥 ${P.winStreak.save ? P.winStreak.save + ' AT RISK' : P.winStreak.n}</small>` : '')),
       tile('go:quick:trial', 'TIME TRIAL', 'trial', 'mt-sq', `${pic(mine, 'ghost')}`),
       tile('go:quick:drift', 'DRIFT ATTACK', 'drift', 'mt-sq', `${pic('kaze', 'drift')}`),
       tile('go:online', 'ONLINE', 'online', 'mt-sq', `<div class="mt-pack">${pic(others[2].id, 'p1')}${pic(others[6].id, 'p2')}${pic(mine, 'p3')}</div><small class="mt-tag">UP TO ${MAX_PLAYERS}</small>`),
@@ -429,7 +429,7 @@ export class Menu {
     const P = this.P, drift = kind === 'drift', mine = drift ? P.drift[track]?.s : P.laps[track]?.t;
     const val = v => drift ? fmtNum(v) : fmtTime(v);
     const nameRow = this.nickRow('lbname');
-    // real rows (when the cloud answers) merged with the house rivals; the local best stands in
+    // real players' rows (when the cloud answers); the local best stands in
     // for the player's row while it isn't posted (offline, not signed in, still loading)
     const b = cloud.enabled ? lbCached(kind, track) : null;
     if (cloud.enabled && (!b || Date.now() - b.at > 30000)) fetchBoard(kind, track);
@@ -438,10 +438,10 @@ export class Menu {
     if (!me && mine != null) { const rec = (drift ? P.drift : P.laps)[track] || {}; me = { uid: 'local', local: true, name: this.nick(), [f]: mine, car: rec.car, c: rec.c }; real.push(me); }
     const m = mergeBoard(kind, track, { rows: real, me, rank: ok && b.me ? b.rank : null, total: ok ? b.total : 0 }, (i, xl) => this.trackFor(i, xl), mine);
     const isMe = r => r === me || r.local || (r.uid && r.uid === cloud.user?.uid);
-    const row = (r, rank) => { const d = CARS.find(c => c.id === r.car), sk = r.car === SKILL_ID; return `<div class="${isMe(r) ? 'me' : ''}"><b>${rank}</b><u style="background:${/^#[0-9a-f]{3,8}$/i.test(r.c) ? r.c : '#888'}"></u><span>${esc(r.name)}${r.house ? ' <small class="skilltag aitag" title="AI rival, not a real player">AI</small>' : ''}${sk ? ' <small class="skilltag">SKILL</small>' : d ? ` <small>${d.n}</small>` : ''}</span><span></span><b>${val(r[f])}</b></div>`; };
+    const row = (r, rank) => { const d = CARS.find(c => c.id === r.car), sk = r.car === SKILL_ID; return `<div class="${isMe(r) ? 'me' : ''}"><b>${rank}</b><u style="background:${/^#[0-9a-f]{3,8}$/i.test(r.c) ? r.c : '#888'}"></u><span>${esc(r.name)}${sk ? ' <small class="skilltag">SKILL</small>' : d ? ` <small>${d.n}</small>` : ''}</span><span></span><b>${val(r[f])}</b></div>`; };
     const shown = m.rows.some(isMe);
     let body = `<div class="standings lbrows">${m.rows.map((r, i) => row(r, i + 1)).join('')}${me && !shown && m.rank ? `<div class="gap">⋯</div>${row(me, m.rank)}` : ''}</div>`;
-    const note = !cloud.enabled ? 'World times unavailable' : !b ? 'Loading…' : b.error ? `Offline${navigator.onLine === false ? '' : ' right now'} · your records are saved` : `${fmtNum(m.humans)} driver${m.humans === 1 ? '' : 's'} · rows tagged AI are computer rivals`;
+    const note = !cloud.enabled ? 'World times unavailable' : !b ? 'Loading…' : b.error ? `Offline${navigator.onLine === false ? '' : ' right now'} · your records are saved` : `${fmtNum(m.humans)} driver${m.humans === 1 ? '' : 's'}`;
     body += `<div class="lbfoot"><span>${note}${mine != null ? ` · Your best <b>${val(mine)}</b>` : ''}</span>${cloud.enabled ? `<button class="btn ghost sm" data-act="lbrefresh:${kind}:${track}">↻</button>` : ''}</div>`;
     return `<h2 style="margin-top:12px">${drift ? 'WORLD DRIFT LEADERBOARD' : 'WORLD LEADERBOARD'}${/-xl$/.test(track) ? ' · XL' : ''}</h2>${nameRow}${body}${this.accountLine()}`;
   }
@@ -1035,6 +1035,14 @@ export class Menu {
       cup = `<h2 style="margin-top:14px;text-align:center">${c.n.toUpperCase()} FINAL STANDINGS</h2><div class="podium">${[1, 0, 2].map(i => table[i] ? `<div style="height:${[110, 80, 60][i]}px;background:${['#ffd23f', '#c9ced6', '#d08a4a'][i]};color:#111">${['🥇', '🥈', '🥉'][i]}<br>${table[i][0]}<br><small>${table[i][1]} pts</small></div>` : '').join('')}</div>
         <div class="desc" style="text-align:center">${myPos <= 3 ? `You finished ${ordinal(myPos)}! Prize ₵${fmtNum(prize)}${myPos === 1 ? ' · Next cup unlocked!' : ''}` : `You finished ${ordinal(myPos)}. Top 3 is needed to unlock the next cup.`}</div>`;
     }
+    // win streak / near miss: the reason to press PLAY AGAIN right now
+    const st = out.streak, cl = out.close;
+    let hook = '';
+    if (st && st.n >= 2) hook = `<div class="streak on"><b>🔥 ${st.n} WIN STREAK${st.saved ? ' · SAVED!' : ''}</b><span>Win the next race for +${Math.min(50, st.n * 10)}% credits</span></div>`;
+    else if (st && st.atRisk) hook = `<div class="streak risk"><b>🔥 YOUR ${st.atRisk} WIN STREAK IS ON THE LINE</b><span>Win your next race to keep it</span></div>`;
+    else if (st && st.lost) hook = `<div class="streak lost"><b>STREAK LOST</b><span>${st.lost} wins in a row · win again to start a new one</span></div>`;
+    if (cl) hook += `<div class="soclose">SO CLOSE! ${cl.gap.toFixed(2)} s behind ${esc(cl.name)} for ${ordinal(cl.pos)}</div>`;
+    const hookBtn = st && st.atRisk ? 'SAVE THE STREAK ›' : st && st.n >= 2 ? 'KEEP IT GOING ›' : cl ? 'REMATCH ›' : '';
     const btns = res.online
       ? (net.status === 'lobby' ? (net.isHost
         ? `<button class="btn big" data-act="oagain" data-primary>PLAY AGAIN</button><button class="btn ghost" data-act="olobby">BACK TO LOBBY</button><button class="btn ghost" data-act="oleave">LEAVE LOBBY</button>`
@@ -1042,9 +1050,9 @@ export class Menu {
       : res.mode === 'tutorial' ? `<button class="btn ghost" data-act="again">REPLAY TUTORIAL</button><button class="btn" data-act="go:quick:quick" data-primary>FIRST RACE →</button><button class="btn ghost" data-act="quitmain">MAIN MENU</button>` : cfg.cup
       ? `<button class="btn big" data-act="${out.cupDone ? 'go:career' : 'cupnext:' + cfg.cup}" data-primary>CONTINUE</button>`
       : cfg.event ? `<button class="btn" data-act="again" data-primary>${out.event && out.event.ok ? 'RACE AGAIN' : 'TRY AGAIN'}</button><button class="btn ghost" data-act="go:events">EVENTS</button><button class="btn ghost" data-act="quitmain">MAIN MENU</button>`
-      : `<button class="btn" data-act="again" data-primary>PLAY AGAIN</button><button class="btn ghost" data-act="go:quick:${res.split ? 'split' : res.mode === 'trial' ? 'trial' : res.mode === 'drift' ? 'drift' : 'quick'}">CHANGE SETUP</button><button class="btn ghost" data-act="quitmain">MAIN MENU</button>`;
+      : `<button class="btn ${hookBtn ? 'pulse' : ''}" data-act="again" data-primary>${hookBtn || 'PLAY AGAIN'}</button><button class="btn ghost" data-act="go:quick:${res.split ? 'split' : res.mode === 'trial' ? 'trial' : res.mode === 'drift' ? 'drift' : 'quick'}">CHANGE SETUP</button><button class="btn ghost" data-act="quitmain">MAIN MENU</button>`;
     const evb = out.event ? `<div class="evres ${out.event.ok ? 'ok' : ''}"><small>DAILY EVENT · ${out.event.ev.n.toUpperCase()}</small><b>${out.event.ok ? '✔ GOAL REACHED' : '✖ GOAL NOT REACHED'}</b><span>${out.event.ok ? out.event.lines.join(' · ') : goalText(out.event.ev.goal) + '. You can try again today.'}</span></div>` : '';
-    this.overlayHtml(`<div class="modal glass res"><h1>${title}</h1><div class="sub">${sub}</div>${evb}${trial}${rows}${rew}${cup}<div class="btns">${btns}</div></div>`);
+    this.overlayHtml(`<div class="modal glass res"><h1>${title}</h1><div class="sub">${sub}</div>${hook}${evb}${trial}${rows}${rew}${cup}<div class="btns">${btns}</div></div>`);
   }
 
   // ── events ──

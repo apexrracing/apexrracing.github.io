@@ -150,6 +150,22 @@ function onRaceEnd(res) {
       out.lines.push(`${ordinal(me.pos)} place · ${DIFFICULTY[cfg.diff].n}`);
       if (res.newRecord) { cr += 400; out.lines.push('Track record +400'); }
       if (me.dmg < 5 && me.pos === 1) { cr += 300; out.lines.push('Flawless +300'); }
+      // win streak: every win in a row adds +10% credits (up to +50%). Losing a streak of 2+ leaves ONE rematch:
+      // win the next race and the streak carries on as if nothing happened
+      if (!res.online && res.rows.length > 1) {
+        const S = P.winStreak ||= { n: 0, save: 0, best: 0 };
+        if (me.pos === 1) {
+          const saved = S.save > 0; S.n = (saved ? S.save : S.n) + 1; S.save = 0; S.best = Math.max(S.best || 0, S.n);
+          const b = Math.round(cr * Math.min(.5, (S.n - 1) * .1));
+          if (b > 0) { cr += b; out.lines.push(`🔥 ${S.n} wins in a row +₵${fmtNum(b)}`); }
+          out.streak = { n: S.n, saved };
+        } else if (S.save > 0) { out.streak = { lost: S.save }; S.save = 0; S.n = 0; }
+        else if (S.n >= 2) { S.save = S.n; S.n = 0; out.streak = { atRisk: S.save }; }
+        else S.n = 0;
+        // near miss: finished just behind someone
+        const ahead = me.pos > 1 && res.rows[me.pos - 2];
+        if (ahead && me.time != null && ahead.time != null && me.time - ahead.time <= 2) out.close = { name: ahead.name, gap: Math.max(.01, me.time - ahead.time), pos: me.pos - 1 };
+      }
     }
     out.credits = cr; out.xp = Math.round(cr / 4 + 60);
     P.credits += cr; P.xp += out.xp;

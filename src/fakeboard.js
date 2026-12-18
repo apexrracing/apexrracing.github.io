@@ -82,16 +82,13 @@ export function fakeRows(kind, key, trackFor) {
   return rows;
 }
 
-// merge real rows (best first) with the house rows, best first, 10 at most; the player's rank
-// counts the house rows that are ahead of them
-export function mergeBoard(kind, key, board, trackFor, mine) {
+// the board shown in game: real players only, best first, 10 at most (no AI rows any more)
+export function mergeBoard(kind, key, board, _trackFor, mine) {
   const f = kind === 'drift' ? 's' : 't', better = (a, b) => kind === 'drift' ? a > b : a < b;
   const real = board && !board.error ? board.rows : [];
-  const all = [...real, ...fakeRows(kind, key, trackFor)].sort((a, b) => better(a[f], b[f]) ? -1 : better(b[f], a[f]) ? 1 : 0);
-  const rows = all.slice(0, 10);
-  let me = board && board.me, rank = null;
-  const v = me ? me[f] : mine;
-  if (v != null) rank = (board && board.rank != null ? board.rank : 1 + real.filter(r => better(r[f], v)).length) + fakeRows(kind, key, trackFor).filter(r => better(r[f], v)).length;
+  const rows = [...real].sort((a, b) => better(a[f], b[f]) ? -1 : better(b[f], a[f]) ? 1 : 0).slice(0, 10);
+  const me = board && board.me, v = me ? me[f] : mine;
+  const rank = board && board.rank != null ? board.rank : v != null ? 1 + real.filter(r => r !== me && better(r[f], v)).length : null;
   const humans = board && !board.error ? board.total || 0 : 0;
-  return { rows, me, rank, total: humans + 10, humans };
+  return { rows, me, rank, total: Math.max(humans, rows.length), humans };
 }
